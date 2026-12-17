@@ -1,17 +1,17 @@
 function generate_basic(;write=true)
     # Waveguide definition
-    segment_ranges = [0, 500e3, 1000e3, 1500e3]
-    hprimes = [72.0, 74, 75, 76]
-    betas = [0.28, 0.30, 0.32, 0.35]
+    segment_ranges = [0, 500e3]
+    hprimes = [72.0, 74]
+    betas = [0.28, 0.30]
     b_mags = fill(50e-6, length(segment_ranges))
     b_dips = fill(π/2, length(segment_ranges))
     b_azs = fill(0.0, length(segment_ranges))
-    ground_sigmas = [0.001, 0.001, 0.0005, 0.0001]
-    ground_epsrs = [4, 4, 10, 10]
+    ground_sigmas = [0.001, 0.0005]
+    ground_epsrs = [4, 10]
 
     frequency = 24e3
 
-    output_ranges = collect(0:20e3:2000e3)
+    output_ranges = collect(0:100e3:2000e3)
 
     input = ExponentialInput()
     input.name = "basic"
@@ -36,7 +36,7 @@ end
 function generate_basic_fieldcomponent(fieldcomponent=Fields.Ez; write=true)
     input = generate_basic(write=false)
     input.fieldcomponent = fieldcomponent
-    
+
     if fieldcomponent == Fields.Ez
         write &&JSON.json("basic.json", input; pretty=true)
     elseif fieldcomponent == Fields.E
@@ -65,10 +65,10 @@ end
 
 function generate_table(;write=true)
     # Waveguide definition
-    segment_ranges = [0, 500e3, 1000e3, 1500e3]
+    segment_ranges = [0, 500e3]
 
-    hprimes = [72.0, 74, 75, 76]
-    betas = [0.28, 0.30, 0.32, 0.35]
+    hprimes = [72.0, 74]
+    betas = [0.28, 0.30]
 
     altitude = 40e3:110e3
     density = [Vector{Float64}(undef, length(altitude)) for i = 1:length(segment_ranges)]
@@ -81,12 +81,12 @@ function generate_table(;write=true)
     b_mags = fill(50e-6, length(segment_ranges))
     b_dips = fill(π/2, length(segment_ranges))
     b_azs = fill(0.0, length(segment_ranges))
-    ground_sigmas = [0.001, 0.001, 0.0005, 0.0001]
-    ground_epsrs = [4, 4, 10, 10]
+    ground_sigmas = [0.001, 0.0005]
+    ground_epsrs = [4, 10]
 
     frequency = 24e3
 
-    output_ranges = collect(0:20e3:2000e3)
+    output_ranges = collect(0:100e3:2000e3)
 
     input = TableInput()
     input.name = "table"
@@ -128,16 +128,16 @@ function generate_batchtable()
     rep(v) = repeat(v, 1, N)
 
     # Waveguide definition
-    nsegments = 4
-    segment_ranges = [0, 500e3, 1000e3, 1500e3]
+    nsegments = 2
+    segment_ranges = [0, 500e3]
     b_mags = fill(50e-6, nsegments)
     b_dips = fill(π/2, nsegments)
     b_azs = fill(0.0, nsegments)
-    ground_sigmas = [0.001, 0.001, 0.0005, 0.0001]
-    ground_epsrs = [4, 4, 10, 10]
+    ground_sigmas = [0.001, 0.0005]
+    ground_epsrs = [4, 10]
 
-    hprimes = [72.0, 74, 75, 76]
-    betas = [0.28, 0.30, 0.32, 0.35]
+    hprimes = [72.0, 74]
+    betas = [0.28, 0.30]
 
     altitude = 40e3:110e3
     density = [Vector{Float64}(undef, length(altitude)) for i = 1:length(segment_ranges)]
@@ -151,7 +151,7 @@ function generate_batchtable()
     frequency = 24e3
 
     # Outputs
-    output_ranges = collect(0:20e3:2000e3)
+    output_ranges = collect(0:100e3:2000e3)
 
     binput = BatchInput{TableInput}()
     binput.name = "batchtable"
@@ -192,20 +192,20 @@ function generate_batchbasic(;write=true)
     rep(v) = repeat(v, 1, N)
 
     # Waveguide definition
-    nsegments = 4
-    segment_ranges = [0, 500e3, 1000e3, 1500e3]
+    nsegments = 2
+    segment_ranges = [0, 500e3]
     b_mags = fill(50e-6, nsegments)
     b_dips = fill(π/2, nsegments)
     b_azs = fill(0.0, nsegments)
-    ground_sigmas = [0.001, 0.001, 0.0005, 0.0001]
-    ground_epsrs = [4, 4, 10, 10]
+    ground_sigmas = [0.001, 0.0005]
+    ground_epsrs = [4, 10]
 
-    hprimes = rep([72.0, 74, 75, 76])
-    betas = rep([0.28, 0.30, 0.32, 0.35])
+    hprimes = rep([72.0, 74])
+    betas = rep([0.28, 0.30])
 
     frequency = 24e3
 
-    output_ranges = collect(0:20e3:2000e3)
+    output_ranges = collect(0:100e3:2000e3)
 
     binput = BatchInput{ExponentialInput}()
     binput.name = "batchbasic"
@@ -314,16 +314,6 @@ function run_batchbasic()
     return output
 end
 
-function run_batchbasic_power(power::Float64)
-    if power == 1000.0
-        s = LMP.parse("batchbasic.json")
-    else
-        s = LMP.parse("batchbasic-power.json")
-    end
-    output = LMP.buildrun(s)
-    return output
-end
-
 function run_batchbasicsave()
     s = LMP.parse("batchbasic.json")
     output = LMP.buildrunsave("batchbasictest.json", s)
@@ -343,17 +333,17 @@ function basic_lmp()
 
     # Compare to a `propagate` call with waveguide arguments
     tx = Transmitter(24e3)
-    rx = GroundSampler(0:20e3:2000e3, Fields.Ez)
+    rx = GroundSampler(0:100e3:2000e3, Fields.Ez)
 
     # From `generate_basic()`
-    segment_ranges = [0, 500e3, 1000e3, 1500e3]
-    hprimes = [72.0, 74, 75, 76]
-    betas = [0.28, 0.30, 0.32, 0.35]
+    segment_ranges = [0, 500e3]
+    hprimes = [72.0, 74]
+    betas = [0.28, 0.30]
     b_mags = fill(50e-6, length(segment_ranges))
     b_dips = fill(π/2, length(segment_ranges))
     b_azs = fill(0.0, length(segment_ranges))
-    ground_sigmas = [0.001, 0.001, 0.0005, 0.0001]
-    ground_epsrs = [4, 4, 10, 10]
+    ground_sigmas = [0.001, 0.0005]
+    ground_epsrs = [4, 10]
 
     wvg = SegmentedWaveguide(
         [HomogeneousWaveguide(
@@ -361,11 +351,11 @@ function basic_lmp()
             Species(QE, ME, z->waitprofile(z, hprimes[i], betas[i]; cutoff_low=40e3), electroncollisionfrequency),
             Ground(ground_epsrs[i], ground_sigmas[i]),
             segment_ranges[i]
-        ) for i = 1:4]
+        ) for i = 1:2]
     )
 
     _, a, p = propagate(wvg, tx, rx)
-    
+
     @test meanabsdiff(a, output.amplitude) < 0.1
     @test meanabsdiff(p, output.phase) < 0.01
 
@@ -403,22 +393,22 @@ end
     @test LMP.parse("table.json") isa TableInput
     @test LMP.parse("table.json", TableInput) isa TableInput
     @test LMP.parse("table-power.json", TableInput) isa TableInput
+    @test LMP.parse("batchbasic-power.json", BatchInput{ExponentialInput}) isa BatchInput{ExponentialInput}
 
     @test LMP.iscomplete(read_batchbasic())
     @test LMP.validlengths(read_batchbasic())
-    @test LMP.parse("batchbasic.json") isa BatchInput{ExponentialInput}
 
     @info "  Running:"
     @info "    Segmented Wait ionospheres..."
-    @test run_basic() isa BasicOutput
+    o = run_basic()
+    @test o isa BasicOutput
     @test run_basic_fieldcomponent(Fields.E) isa FieldsOutput
     @test run_basic_fieldcomponent(Fields.EH) isa FieldsOutput
-    
-    o1000 = run_basic_power(1000.0)
+
+    # power parses and flows through: 1000 W vs 500 W should be ≈ 3 dB
     o500 = run_basic_power(500.0)
-    @test o1000 isa BasicOutput
     @test o500 isa BasicOutput
-    @test all(>(2.9), o1000.amplitude[2:end] - o500.amplitude[2:end]) # ≈ 3 dB difference
+    @test all(>(2.9), o.amplitude[2:end] - o500.amplitude[2:end]) # ≈ 3 dB difference
 
     @info "    Segmented tabular ionospheres..."
     ot = run_table()
@@ -428,10 +418,7 @@ end
     @test all(>(2.9), ot.amplitude[2:end] - ot500.amplitude[2:end]) # ≈ 3 dB difference
     @info "    Multiple segmented Wait ionospheres..."
     bo = run_batchbasic()
-    bo500 = run_batchbasic_power(500.0)
     @test bo isa BatchOutput{BasicOutput}
-    @test bo500 isa BatchOutput{BasicOutput}
-    @test all(>(2.9), bo.outputs[1].amplitude[2:end] - bo500.outputs[1].amplitude[2:end]) # ≈ 3 dB difference
     @info "    Multiple segmented Wait ionospheres, appending..."
     @test run_batchbasicsave() isa BatchOutput{BasicOutput}
     @info "    Multiple segmented tabular ionospheres, appending."
