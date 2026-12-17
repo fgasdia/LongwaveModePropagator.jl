@@ -54,13 +54,13 @@ coefficient matrix in `modefinder.jl`.
 
 # Fields
 
-- `tolerance::Float64 = 1e-6`: integration `atol` and `rtol`.
+- `tolerance::Float64 = 1e-8`: integration `atol` and `rtol`.
 - `solver::T = Vern7()`: a `DifferentialEquations.jl` solver.
 - `dt::Float64 = 10.0`: height step in meters (many methods use a variable step size).
 - `maxiters::Int = 100_000`: maximum number of iterations before stopping.
 """
 @with_kw struct IntegrationParams{T}
-    tolerance::Float64 = 1e-6
+    tolerance::Float64 = 1e-8
     solver::T = Vern7()
     dt::Float64 = 10.0
     maxiters::Int = 100_000
@@ -80,12 +80,17 @@ Parameters for the `LongwaveModePropagator` module with defaults:
 - `curvatureheight::Float64 = 50e3`: reference height for Earth curvature in meters. At this
     height, the index of refraction is 1, and is therefore the reference height for
     eigenangles.
-- `finderparams::FinderParams = FinderParams(tol=1e-5, maxadaptivenodes=6000, maxnodes=40000,
+- `finderparams::FinderParams = FinderParams(tol=1e-4, maxadaptivenodes=6000, maxnodes=40000,
     numtasks=Threads.nthreads())`: parameters for `RootsAndPoles`.
 - `integrationparams::IntegrationParams{T} =
-    IntegrationParams(solver=Vern7(), tolerance=1e-5)`:
+    IntegrationParams(solver=Vern7(), tolerance=1e-8)`:
     parameters passed to `DifferentialEquations.jl` for integration of the ionosphere
     reflection coefficient.
+- `refineeigenangles::Bool = true`: if `true`, each mode returned by the root finder in
+    `findmodes` is refined with a safeguarded secant iteration to
+    `refineeigenangles_tolerance` on the change in `θ` between iterations.
+- `refineeigenangles_tolerance::Float64 = 1e-10`: convergence criterion on the change in
+    `θ` between secant iterations during eigenangle refinement.
 - `wavefieldheights::H = range(topheight, 0, length=2049)`: heights in meters at which
     wavefields will be integrated.
 - `wavefieldintegrationparams::IntegrationParams{T2} =
@@ -111,11 +116,13 @@ See also: [`IntegrationParams`](@ref)
     earthradius::Float64 = 6369e3  # m
     earthcurvature::Bool = true
     curvatureheight::Float64 = 50e3  # m
-    finderparams::FinderParams = FinderParams(tol=1e-5, maxadaptivenodes=8000, maxnodes=40000, numtasks=Threads.nthreads())
+    finderparams::FinderParams = FinderParams(tol=1e-4, maxadaptivenodes=8000, maxnodes=40000, numtasks=Threads.nthreads())
     integrationparams::IntegrationParams{T} = IntegrationParams()
     wavefieldheights::H = range(topheight, 0; length=2049)
     wavefieldintegrationparams::IntegrationParams{T2} =
         IntegrationParams(solver=Tsit5(), tolerance=1e-6)
+    refineeigenangles::Bool = true
+    refineeigenangles_tolerance::Float64 = 1e-10
     radiationresistancecorrection::Bool = false
 end
 export LMPParams

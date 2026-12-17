@@ -280,17 +280,12 @@ end
 Compute ``R`` and ``dR/dθ`` as an `SMatrix{4,2}` with ``R`` in rows (1, 2) and ``dR/dθ`` in
 rows (3, 4).
 
-The `params.integrationparams.tolerance` is hardcoded to `1e-10` in this version of the
-function.
+`params.integrationparams` are passed to `DifferentialEquations.jl`, including
+`tolerance`. (In earlier versions the tolerance was hardcoded to `1e-10` in this form.)
 """
 function integratedreflection(modeequation::PhysicalModeEquation, ::Dθ; params=LMPParams())
     @unpack topheight, integrationparams = params
-    @unpack solver, dt, maxiters = integrationparams
-
-    # Tolerance is overridden for this `::Dθ` form.
-    # Using an identical accuracy appears to result in relatively less accurate solutions
-    # compared to the non-Dθ form.
-    tolerance = 1e-10
+    @unpack tolerance, solver, dt, maxiters = integrationparams
 
     Mtop = susceptibility(topheight, modeequation; params=params)
     Rtop, dRdθtop = bookerreflection(modeequation.ea, Mtop, Dθ())
@@ -469,6 +464,42 @@ function solvedmodalequation(θ, modeequation::PhysicalModeEquation; params=LMPP
 end
 
 """
+    refineeigenangle(θ₀, modeequation::PhysicalModeEquation; params=LMPParams(),
+                     tolerance=1e-10, maxiter=30)
+
+Refine the approximate eigenangle `θ₀` with the secant method applied to the modal
+equation, returning the refined `Complex` eigenangle. `tolerance` is the convergence
+criterion on the change in `θ` between iterations and `maxiter` caps the iterations of
+each attempt.
+
+The secant iteration is safeguarded: the initial perturbation scale restarts up to 4
+times (shrinking by 100× per restart) and steps that leave a trust radius of `0.2` rad
+or become non-finite abort the attempt. If refinement fails, `θ₀` is returned
+unrefined.
+"""
+function refineeigenangle(θ₀, modeequation::PhysicalModeEquation;
+                          params=LMPParams(), tolerance=1e-10, maxiter=30)
+    F(θ) = solvemodalequation(EigenAngle(θ), modeequation; params=params)
+
+    h = 1e-3
+    for attempt in 1:4
+        a = θ₀
+        fa = F(a)
+        b = θ₀ + h
+        for _ in 1:maxiter
+            fb = F(b)
+            fb == fa && break
+            c = b - fb*(b - a)/(fb - fa)
+            (!isfinite(c) || abs(c - b) > 0.2) && break
+            a, fa, b = b, fb, c
+            abs(b - a) < tolerance && return b
+        end
+        h /= 100
+    end
+    return θ₀
+end
+
+"""
     findmodes(modeequation::ModeEquation, mesh=nothing; params=LMPParams())
 
 Find `EigenAngle`s associated with `modeequation.waveguide` within the domain of
@@ -477,6 +508,10 @@ Find `EigenAngle`s associated with `modeequation.waveguide` within the domain of
 `mesh` should be an array of complex numbers that make up the original grid over which
 the SA-GRPF algorithm searches for roots of `modeequation`. If `mesh === nothing`,
 it is computed with [`defaultmesh`](@ref).
+
+If `params.refineeigenangles` is `true`, each mode returned by the root finder is
+refined with a safeguarded secant iteration ([`refineeigenangle`](@ref)) to
+`params.refineeigenangles_tolerance` on the change in `θ` between iterations.
 """
 function findmodes(modeequation::ModeEquation, mesh=nothing; params=LMPParams())
     if isnothing(mesh)
@@ -487,6 +522,14 @@ function findmodes(modeequation::ModeEquation, mesh=nothing; params=LMPParams())
     # is possible multiple identical modes will be identified.
     roots, _ = rootsandpoles(θ->solvemodalequation(θ, modeequation; params),
                              ComplexMesh(mesh), params.finderparams)
+
+    if params.refineeigenangles
+        tolerance = params.refineeigenangles_tolerance
+        for i in eachindex(roots)
+            roots[i] = refineeigenangle(roots[i], modeequation;
+                                        params=params, tolerance=tolerance)
+        end
+    end
 
     return EigenAngle.(roots)
 end
