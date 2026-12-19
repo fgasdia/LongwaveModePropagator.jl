@@ -90,6 +90,30 @@ function test_integratewavefields_homogeneous(scenario)
     @test isapprox(e2[:,end], booker[:,2]; atol=1e-6)
 end
 
+function test_integratewavefields_decoupled()
+    # A TM root of the day guide at 24 kHz with B along +y, as `BField(50e-6, 0, π/2)` gives it,
+    # found by `findmodes`; the starting wavefields of its TM wave had a denominator of exactly 0
+    ea = EigenAngle(0.9918181826643423 - 0.023318846564193974im)
+    bfield = BField(50e-6, cos(π/2), 1.0, -0.0)
+    species = Species(QE, ME, z->waitprofile(z, 75, 0.32; cutoff_low=40e3), electroncollisionfrequency)
+    ground = Ground(15, 0.001)
+    frequency = Frequency(24e3)
+    params = LMPParams()
+    zs = params.wavefieldheights
+
+    e = LMP.integratewavefields(zs, ea, frequency, bfield, species; params=params)
+    @test length(e) == length(zs)
+    @test all(s->all(isfinite, s), e)
+
+    # The reflection matrix of the wavefields at the ground is that of the integration of dR/dz
+    me = PhysicalModeEquation(ea, frequency, HomogeneousWaveguide(bfield, species, ground))
+    @test isapprox(LMP.bookerreflection(ea, e[end]), LMP.integratedreflection(me; params=params);
+                   rtol=1e-3)
+
+    EH = LMP.fieldstrengths(zs, me; params=params)
+    @test all(s->all(isfinite, s), EH)
+end
+
 function test_wavefieldreflection(scenario)
     # Confirm reflection coefficients from wavefields match with dr/dz calculation.
 
@@ -173,6 +197,8 @@ end
         test_WavefieldIntegrationParams(scn)
         @test_nowarn test_fieldstrengths(scn)
     end
+
+    test_integratewavefields_decoupled()
 
     @testset "Integration" begin
         for scn in (verticalB_scenario, resonant_scenario, nonresonant_scenario)
