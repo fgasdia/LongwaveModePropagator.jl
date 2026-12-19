@@ -131,6 +131,38 @@ function test_wavefieldreflection_resonant(scenario)
     @test isroot(f)
 end
 
+function test_unscalewavefields(ea, frequency, bfield, species, params)
+    #==
+    Near the top of the ionosphere the integration steps are much shorter than the spacing
+    of the heights, so that several scalings of the wavefields fall between two heights.
+    The unscaled wavefields must nevertheless be two solutions of de/dz = -ikTe, whatever
+    heights they are saved at.
+    ==#
+    zs = params.wavefieldheights
+    e = LMP.integratewavefields(zs, ea, frequency, bfield, species; params=params)
+
+    # Integrating each unscaled wavefield from a height to the next one, without scaling,
+    # gives the unscaled wavefield at the next height
+    p = LMP.WavefieldIntegrationParams(params.topheight, ea, frequency, bfield, species,
+                                       params)
+    worst = 0.0
+    for i in 1:length(zs)-1, c in 1:2
+        u, v = e[i][:,c], e[i+1][:,c]
+        norm(u) > 1e-250 || continue  # underflows near the top of a dense ionosphere
+        prob = ODEProblem{false}(LMP.dedz, u/norm(u), (zs[i], zs[i+1]), p)
+        sol = solve(prob, Tsit5(); abstol=1e-12, reltol=1e-12, save_everystep=false,
+                    save_start=false)
+        worst = max(worst, norm(sol.u[end]*norm(u) - v)/norm(v))
+    end
+    @test worst < 1e-4
+
+    # Saving the wavefields at twice as many heights leaves them unchanged at the others
+    zs2 = range(first(zs), last(zs); length=2*length(zs)-1)
+    e2 = LMP.integratewavefields(zs2, ea, frequency, bfield, species; params=params)
+    @test all(isapprox(e2[2i-1][:,c], e[i][:,c]; rtol=1e-6)
+              for i in eachindex(zs), c in 1:2)
+end
+
 function test_boundaryscalars(scenario)
     # Check if boundaryscalars match for isotropic=false and isotropic=true when both
     # actually are isotropic
@@ -184,6 +216,16 @@ end
         for scn in (homogeneousiono_scenario, )
             test_integratewavefields_homogeneous(scn)
         end
+        for scn in (resonant_scenario, verticalB_scenario)
+            test_unscalewavefields(scn.ea, scn.tx.frequency, scn.bfield, scn.species,
+                                   LMPParams())
+        end
+        # A night ionosphere integrated from 150 km, where most steps are much shorter
+        test_unscalewavefields(EigenAngle(deg2rad(85 - 0.3im)), Frequency(24e3),
+            BField(50e-6, deg2rad(60), deg2rad(45)),
+            Species(QE, ME, z->waitprofile(z, 85, 0.5; cutoff_low=40e3),
+                    electroncollisionfrequency),
+            LMPParams(topheight=150e3))
 
         @test_skip test_boundaryscalars(isotropicB_resonant_scenario)
     end

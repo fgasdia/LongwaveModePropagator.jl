@@ -249,60 +249,50 @@ function scalewavefields(e::SMatrix{4,2})
 end
 
 """
-    unscalewavefields!(e, saved_values::SavedValues)
+    unscalewavefields!(e, saved_values::SavedValues, scalings)
 
 Unscale the integrated wavefields, a vector of fields at each integration step `e`, in place.
 
+`scalings` lists every scaling applied by [`scale!`](@ref) during the integration, in the
+order applied, as tuples `(z, ortho_scalar, e1_scalar, e2_scalar)`. A scaling applied at
+height `z` acts on the fields saved above `z` and on none saved at or below `z`.
+
 See also: [`unscalewavefields`](@ref)
 """
-function unscalewavefields!(e, saved_values::SavedValues)
+function unscalewavefields!(e, saved_values::SavedValues, scalings)
     zs = saved_values.t
     records = saved_values.saveval
 
-    # Initialize the "reference" scaling altitude
-    ref_z = last(records).z
+    # Cumulative correction of the scalings applied below the current height
+    osum = zero(ComplexF64)
+    prod_e1 = one(Float64)
+    prod_e2 = one(Float64)
 
-    # Usually `osum = 0`, `prod_e1 = 1`, and `prod_e2 = 1` at initialization,
-    # but we set up the fields at the ground (`last(records)`) outside the loop
-    osum = last(records).ortho_scalar
-    prod_e1 = last(records).e1_scalar
-    prod_e2 = last(records).e2_scalar
-
-    # Unscaling we go from the bottom up
+    # Unscaling we go from the bottom up, adding each scaling to the cumulative correction
+    # when we pass its height. Several scalings can fall between two saved heights.
+    k = lastindex(scalings)  # lowest scaling not yet included in the correction
     @inbounds for i in reverse(eachindex(e))
-
-        # Unpack variables
-        record_z = records[i].z
-        scaled_e = records[i].e
-        ortho_scalar = records[i].ortho_scalar
-        e1_scalar = records[i].e1_scalar
-        e2_scalar = records[i].e2_scalar
-
         z = zs[i]
+        scaled_e = records[i].e
 
-        # Only update ref_z when there is both:
-        # 1) we have reached the height where a new ref_z should go into effect
-        # 2) there is a new ref_z
-        if (z > record_z) & (record_z > ref_z)
-            ref_z = record_z
+        while k >= firstindex(scalings) && scalings[k][1] < z
+            _, ortho_scalar, e1_scalar, e2_scalar = scalings[k]
 
             osum *= e1_scalar/e2_scalar
             osum += ortho_scalar
             prod_e1 *= e1_scalar
             prod_e2 *= e2_scalar
+
+            k -= 1
         end
 
-        if i == lastindex(e)
-            # Bottom doesn't require correction
+        if k == lastindex(scalings)
+            # No scaling was applied below this height (e.g. the bottom)
             e[i] = scaled_e
-        elseif z > ref_z
-            # From the bottom, the first correction may not need to be applied
-            # until some higher altitude
+        else
             e2 = (scaled_e[:,2] - osum*scaled_e[:,1])*prod_e2
             e1 = scaled_e[:,1]*prod_e1
             e[i] = hcat(e1,e2)
-        else
-            e[i] = scaled_e
         end
     end
 
@@ -310,7 +300,7 @@ function unscalewavefields!(e, saved_values::SavedValues)
 end
 
 """
-    unscalewavefields(saved_values::SavedValues)
+    unscalewavefields(saved_values::SavedValues, scalings)
 
 Return the unscaled integrated wavefields originally scaled by [`scalewavefields`](@ref).
 
@@ -320,14 +310,16 @@ originally get from this level down to the bottom level. The next level up (2 ab
 bottom level) is scaled by the amount applied to the next level and then the bottom
 level, i.e. we keep track of a cumulative correction on the way back up.
 
-Assumes fields have been scaled by [`scalewavefields`](@ref) during integration.
+Assumes fields have been scaled by [`scalewavefields`](@ref) during integration, and
+that `scalings` lists every scaling applied, as described in
+[`unscalewavefields!`](@ref).
 
 See also: [`unscalewavefields!`](@ref)
 """
-function unscalewavefields(saved_values::SavedValues)
+function unscalewavefields(saved_values::SavedValues, scalings)
     e = Vector{SArray{Tuple{4,2},Complex{Float64},2,8}}(undef, length(saved_values.saveval))
 
-    unscalewavefields!(e, saved_values)
+    unscalewavefields!(e, saved_values, scalings)
 
     return e
 end
@@ -373,9 +365,20 @@ function integratewavefields(zs, ea::EigenAngle, frequency::Frequency, bfield::B
     # Don't want to orthogonalize `e0[:,2]` here because it won't be undone!
     e0 = hcat(normalize(e0[:,1]), normalize(e0[:,2]))
 
+    # Every scaling applied, as `(z, ortho_scalar, e1_scalar, e2_scalar)`. The records
+    # saved at `zs` carry only the latest scaling, and integration steps can be much shorter
+    # than the spacing of `zs`, so several scalings can fall between two saved heights.
+    scalings = Vector{Tuple{Float64,ComplexF64,Float64,Float64}}()
+    function scale_and_record!(integrator)
+        scale!(integrator)
+        p = integrator.p
+        push!(scalings, (p.z, p.ortho_scalar, p.e1_scalar, p.e2_scalar))
+        return nothing
+    end
+
     # saved_positions=(true, true) because we discontinuously modify `u`.
     # This is independent of `saveat` and `save_everystep`
-    cb = DiscreteCallback(scalingcondition, scale!; save_positions=(true, true))
+    cb = DiscreteCallback(scalingcondition, scale_and_record!; save_positions=(true, true))
 
     saved_values = SavedValues(Float64, ScaleRecord)
     sizehint!(saved_values.t, length(zs))
@@ -393,7 +396,7 @@ function integratewavefields(zs, ea::EigenAngle, frequency::Frequency, bfield::B
                 abstol=tolerance, reltol=tolerance)
 
     if unscale
-        e = unscalewavefields(saved_values)
+        e = unscalewavefields(saved_values, scalings)
     else
         records = saved_values.saveval
         e = [records[i].e for i in eachindex(records)]
