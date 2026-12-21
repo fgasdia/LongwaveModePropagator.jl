@@ -80,12 +80,11 @@ Parameters for the `LongwaveModePropagator` module with defaults:
 - `curvatureheight::Float64 = 50e3`: reference height for Earth curvature in meters. At this
     height, the index of refraction is 1, and is therefore the reference height for
     eigenangles.
-- `finderparams::FinderParams = FinderParams(tol=1e-5, maxadaptivenodes=6000, maxnodes=40000,
+- `finderparams::FinderParams = FinderParams(tol=1e-5, maxadaptivenodes=8000, maxnodes=40000,
     numtasks=Threads.nthreads())`: parameters for `RootsAndPoles`.
-- `integrationparams::IntegrationParams{T} =
-    IntegrationParams(solver=Vern7(), tolerance=1e-5)`:
+- `integrationparams::IntegrationParams{T} = IntegrationParams()`:
     parameters passed to `DifferentialEquations.jl` for integration of the ionosphere
-    reflection coefficient.
+    reflection coefficient (default `solver=Vern7()`, `tolerance=1e-6`).
 - `wavefieldheights::H = range(topheight, 0, length=2049)`: heights in meters at which
     wavefields will be integrated.
 - `wavefieldintegrationparams::IntegrationParams{T2} =
