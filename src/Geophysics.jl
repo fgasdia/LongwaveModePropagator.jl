@@ -120,18 +120,30 @@ Return the azimuth angle in radians from `b`.
 """
 azimuth(b::BField) = atan(b.dcm,b.dcl)
 
+"""
+    isisotropic(b::BField)
+
+Return `true` if the TE and TM waves are decoupled in the ionosphere with background
+magnetic field `b`, which is when `b` is negligible (`b.B <= 1e-12` T) or perpendicular to
+the plane of propagation, along ``±y``.
+
+Only for a field along ``±y`` do the elements of the susceptibility tensor that couple
+``Ey`` to ``Ex`` and ``Ez`` (``M₁₂``, ``M₂₁``, ``M₂₃``, ``M₃₂``) vanish. The ionosphere
+reflection coefficient matrix is then diagonal, and [`boundaryscalars`](@ref) treats the two
+polarizations separately because its coupled form divides by `R[1,2]` for TE modes. A
+horizontal dip or an azimuth of ±90° alone does not decouple them.
+
+`b` counts as along ``±y`` when `abs(b.dcl)` and `abs(b.dcn)` are both less than
+`sin(deg2rad(0.15))`, that is, when the dip is within 0.15° of horizontal and the azimuth
+within 0.15° of ±90°.
+"""
 function isisotropic(b::BField)
     b.B <= 1e-12 && return true
 
     tolerance = deg2rad(0.15)
 
-    bdip = dip(b)
-    abs(bdip) < tolerance && return true
-
-    baz = azimuth(b)
-    (abs(baz - π/2) < tolerance || abs(baz - 3π/2) < tolerance) && return true
-
-    return false
+    # `b` along ±y: `dcn = -sin(dip)` and `dcl = cos(dip)*cos(azimuth)` both near zero
+    return abs(b.dcl) < sin(tolerance) && abs(b.dcn) < sin(tolerance)
 end
 
 ########

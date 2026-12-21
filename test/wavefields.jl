@@ -164,6 +164,44 @@ function test_fieldstrengths(scenario)
                          tx.frequency, bfield, species, ground)
 end
 
+function test_fieldstrengths_coupled(scenario)
+    # When the TE and TM waves are coupled, the fields of each mode at the ground must come
+    # from the coupled boundary scalars, and Faraday's law at the impedance ground relates
+    # their tangential components as Z₀Hx = √(Ng² - S²)Ey. Tight tolerances make the
+    # eigenangles and wavefields accurate enough to check this to 1e-5.
+    @unpack bfield, tx, ground, species = scenario
+    frequency = tx.frequency
+    params = LMPParams(integrationparams=IntegrationParams(tolerance=1e-10),
+        wavefieldintegrationparams=IntegrationParams(solver=Tsit5(), tolerance=1e-10),
+        finderparams=FinderParams(tol=1e-9, maxadaptivenodes=8000, maxnodes=40000,
+                                  numtasks=Threads.nthreads()))
+    zs = params.wavefieldheights
+
+    @test !LMP.isisotropic(bfield)
+
+    waveguide = HomogeneousWaveguide(bfield, species, ground)
+    modeequation = PhysicalModeEquation(frequency, waveguide)
+    modes = findmodes(modeequation, LMP.defaultmesh(frequency); params=params)
+    @test !isempty(modes)
+
+    Ng² = complex(ground.ϵᵣ, -ground.σ/(frequency.ω*LMP.E0))
+    EH = Vector{SVector{6,ComplexF64}}(undef, length(zs))
+    for ea in modes
+        LMP.fieldstrengths!(EH, zs, ea, frequency, bfield, species, ground; params=params)
+        ex, ey, ez, hx, hy, hz = EH[end]
+
+        e = LMP.integratewavefields(zs, ea, frequency, bfield, species; params=params)
+        R = LMP.bookerreflection(ea, e[end])
+        Rg = LMP.fresnelreflection(ea, ground, frequency)
+        b1, b2 = LMP.boundaryscalars(R, Rg, e[end], false)
+        w = e[end][:,1]*b1 + e[end][:,2]*b2  # (Ex, -Ey, Z₀Hx, Z₀Hy) at the ground
+
+        @test hx ≈ w[3]
+        @test hx ≈ sqrt(Ng² - ea.sin²θ)*ey  rtol=1e-5
+        @test abs(hx) > 1e-3*abs(hy)
+    end
+end
+
 @testset "wavefields.jl" begin
     @info "Testing wavefields"
 
@@ -187,4 +225,6 @@ end
 
         @test_skip test_boundaryscalars(isotropicB_resonant_scenario)
     end
+
+    test_fieldstrengths_coupled(azimuth90B_scenario)
 end

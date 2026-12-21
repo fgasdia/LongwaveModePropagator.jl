@@ -39,6 +39,38 @@ function test_BField()
     @test bfield.dcn == 1
 end
 
+function test_isisotropic()
+    # `BField(B, dip, azimuth)` warns for dips within ±1° of horizontal
+    dipwarning = (:warn, "magnetic dip angles between ±1° have known numerical issues.")
+    nearhorizontal(dip, az) = @test_logs dipwarning BField(50e-6, deg2rad(dip), deg2rad(az))
+
+    # Negligible field
+    @test LMP.isisotropic(BField(1e-13, deg2rad(60), deg2rad(20)))
+
+    # TE and TM decouple when B is perpendicular to the plane of propagation, along ±y
+    for az in (90, -90, 270, -270)
+        @test LMP.isisotropic(nearhorizontal(0, az))
+    end
+    @test LMP.isisotropic(BField(50e-6, 0, 1, 0))
+    @test LMP.isisotropic(BField(50e-6, 0, -1, 0))
+    @test LMP.isisotropic(nearhorizontal(0.1, 90.1))  # within the 0.15° tolerance
+    @test LMP.isisotropic(nearhorizontal(-0.1, 269.9))
+
+    # Otherwise they are coupled, also at an azimuth of ±90° with a nonzero dip...
+    for dip in (60, -60), az in (90, -90, 270)
+        @test !LMP.isisotropic(BField(50e-6, deg2rad(dip), deg2rad(az)))
+    end
+    # ...and for a horizontal field that is not along ±y
+    for az in (0, 45, 180)
+        @test !LMP.isisotropic(nearhorizontal(0, az))
+    end
+    @test !LMP.isisotropic(BField(50e-6, π/2, 0))  # vertical
+    @test !LMP.isisotropic(BField(50e-6, π/2, π/2))
+    @test !LMP.isisotropic(BField(50e-6, -π/2, 0))
+    @test !LMP.isisotropic(nearhorizontal(0, 90.2))  # just outside the tolerance
+    @test !LMP.isisotropic(nearhorizontal(0.2, 90))
+end
+
 function test_Ground()
     @test isbits(Ground(15, 0.001))
 
@@ -70,6 +102,7 @@ end
 
     test_Species()
     test_BField()
+    test_isisotropic()
     test_Ground()
     test_waitprofile()
     @test electroncollisionfrequency(110e3) isa Float64

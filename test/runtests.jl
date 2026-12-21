@@ -58,6 +58,17 @@ const isotropicB_resonant_scenario = (
     rx=GroundSampler(0:5e3:2000e3, Fields.Ez)
 )
 
+const azimuth90B_scenario = (
+    ea=EigenAngle(1.5 - 0.1im),
+    bfield=BField(50e-6, deg2rad(60), deg2rad(90)),  # TE and TM waves are coupled
+    species=Species(QE, ME,
+                    z->waitprofile(z, 75, 0.32; cutoff_low=40e3),
+                    electroncollisionfrequency),
+    ground=Ground(15, 0.001),
+    tx=Transmitter(24e3),
+    rx=GroundSampler(0:5e3:2000e3, Fields.Ez)
+)
+
 const resonant_scenario = (
     ea=EigenAngle(1.416127852502346 - 0.016482589477369265im),  # resonant
     bfield=BField(50e-6, deg2rad(68), deg2rad(111)),
