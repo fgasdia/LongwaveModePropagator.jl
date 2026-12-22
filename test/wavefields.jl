@@ -229,4 +229,38 @@ end
 
         @test_skip test_boundaryscalars(isotropicB_resonant_scenario)
     end
+
+    @testset "scaling at a saved height" begin
+        # A scaling applied at the same height as a saved field does not act on that field:
+        # the scaling callback runs in the same step as the save, so the saved `e` is
+        # already post-scaling. `unscalewavefields!` must therefore compare with a strict
+        # `<`. Check the unscaled fields are still solutions of the wave equation when a
+        # saved height coincides exactly with a scaling height.
+        @unpack ea, tx, bfield, species = resonant_scenario
+        params = LMPParams()
+        frequency = tx.frequency
+        zs = params.wavefieldheights
+
+        # Find an interior height at which a scaling was applied. `scalingrecords` runs the
+        # same integration and returns the recorded scalings.
+        scalings = LMP.scalingrecords(zs, ea, frequency, bfield, species; params=params)
+        ztie = scalings[end-1].z
+
+        zsn = sort(unique(vcat(collect(zs), [ztie])); rev=true)
+        en = LMP.integratewavefields(zsn, ea, frequency, bfield, species; params=params)
+
+        p = LMP.WavefieldIntegrationParams(params.topheight, ea, frequency, bfield, species,
+                                           params)
+        worst = 0.0
+        it = findfirst(==(ztie), zsn)
+        for i in (it - 1, it), c in 1:2
+            u, v = en[i][:,c], en[i+1][:,c]
+            norm(u) > 1e-250 || continue
+            prob = ODEProblem{false}(LMP.dedz, u/norm(u), (zsn[i], zsn[i+1]), p)
+            sol = solve(prob, Tsit5(); abstol=1e-12, reltol=1e-12, save_everystep=false,
+                        save_start=false)
+            worst = max(worst, norm(sol.u[end]*norm(u) - v)/norm(v))
+        end
+        @test worst < 1e-4
+    end
 end

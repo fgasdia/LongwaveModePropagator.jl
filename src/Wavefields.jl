@@ -139,6 +139,44 @@ struct ScaleRecord
 end
 
 """
+    Scaling
+
+A scaling applied by [`scale!`](@ref) during integration of wavefields, recorded by
+[`integratewavefields`](@ref) so that every scaling can be undone by
+[`unscalewavefields!`](@ref), even those made in steps that contain no saved height.
+
+# Fields
+
+- `z::Float64`: height at which the scaling was applied.
+- `ortho_scalar::ComplexF64`: scalar for Gram-Schmidt orthogonalization.
+- `e1_scalar::Float64`: scalar for wavefield vector 1.
+- `e2_scalar::Float64`: scalar for wavefield vector 2.
+"""
+struct Scaling
+    z::Float64
+    ortho_scalar::ComplexF64
+    e1_scalar::Float64
+    e2_scalar::Float64
+end
+
+"""
+    ScaleAndRecord(scalings::Vector{Scaling})
+
+DiscreteCallback affect function for [`scale!`](@ref): scales the integrator and appends the
+applied scaling to `scalings`.
+"""
+struct ScaleAndRecord
+    scalings::Vector{Scaling}
+end
+
+function (s::ScaleAndRecord)(integrator)
+    scale!(integrator)
+    p = integrator.p
+    push!(s.scalings, Scaling(p.z, p.ortho_scalar, p.e1_scalar, p.e2_scalar))
+    return nothing
+end
+
+"""
     dedz(e, k, T::Tmatrix)
 
 Compute ``de/dz = -ikTe`` where ``e = (Ex, -Ey, Z₀Hx, Z₀Hy)ᵀ``.
@@ -254,8 +292,11 @@ end
 Unscale the integrated wavefields, a vector of fields at each integration step `e`, in place.
 
 `scalings` lists every scaling applied by [`scale!`](@ref) during the integration, in the
-order applied, as tuples `(z, ortho_scalar, e1_scalar, e2_scalar)`. A scaling applied at
-height `z` acts on the fields saved above `z` and on none saved at or below `z`.
+order applied, as [`Scaling`](@ref) records. A scaling applied at height `z` acts on the
+fields saved above `z` and on none saved at or below `z`. In particular, a scaling made at
+the same height as a saved field does not act on that field: the scaling callback runs in
+the same step as the save, so the saved `e` is already post-scaling, and the comparison in
+this function is strict (`scalings[k].z < z`).
 
 See also: [`unscalewavefields`](@ref)
 """
@@ -275,8 +316,10 @@ function unscalewavefields!(e, saved_values::SavedValues, scalings)
         z = zs[i]
         scaled_e = records[i].e
 
-        while k >= firstindex(scalings) && scalings[k][1] < z
-            _, ortho_scalar, e1_scalar, e2_scalar = scalings[k]
+        while k >= firstindex(scalings) && scalings[k].z < z
+            ortho_scalar = scalings[k].ortho_scalar
+            e1_scalar = scalings[k].e1_scalar
+            e2_scalar = scalings[k].e2_scalar
 
             osum *= e1_scalar/e2_scalar
             osum += ortho_scalar
@@ -350,6 +393,36 @@ function integratewavefields(zs, ea::EigenAngle, frequency::Frequency, bfield::B
     species; params=LMPParams(), unscale=true)
     # TODO: version that updates output `e` in place
 
+    saved_values, scalings = integratewavefields_records(zs, ea, frequency, bfield, species;
+                                                          params=params)
+
+    if unscale
+        e = unscalewavefields(saved_values, scalings)
+    else
+        records = saved_values.saveval
+        e = [records[i].e for i in eachindex(records)]
+    end
+
+    return e
+end
+
+"""
+    scalingrecords(zs, ea::EigenAngle, frequency::Frequency, bfield::BField, species;
+        params=LMPParams())
+
+Return the [`Scaling`](@ref) records applied during the same integration as
+[`integratewavefields`](@ref), in the order applied. A scaling at height `z` acts on the
+fields saved above `z` and on none saved at or below `z`.
+"""
+function scalingrecords(zs, ea::EigenAngle, frequency::Frequency, bfield::BField,
+    species; params=LMPParams())
+    _, scalings = integratewavefields_records(zs, ea, frequency, bfield, species;
+                                              params=params)
+    return scalings
+end
+
+function integratewavefields_records(zs, ea::EigenAngle, frequency::Frequency,
+    bfield::BField, species; params=LMPParams())
     issorted(zs; rev=true) ||
         throw(ArgumentError("`zs` should go from top to bottom of the ionosphere."))
 
@@ -365,20 +438,16 @@ function integratewavefields(zs, ea::EigenAngle, frequency::Frequency, bfield::B
     # Don't want to orthogonalize `e0[:,2]` here because it won't be undone!
     e0 = hcat(normalize(e0[:,1]), normalize(e0[:,2]))
 
-    # Every scaling applied, as `(z, ortho_scalar, e1_scalar, e2_scalar)`. The records
-    # saved at `zs` carry only the latest scaling, and integration steps can be much shorter
-    # than the spacing of `zs`, so several scalings can fall between two saved heights.
-    scalings = Vector{Tuple{Float64,ComplexF64,Float64,Float64}}()
-    function scale_and_record!(integrator)
-        scale!(integrator)
-        p = integrator.p
-        push!(scalings, (p.z, p.ortho_scalar, p.e1_scalar, p.e2_scalar))
-        return nothing
-    end
+    # Every scaling applied, as `Scaling` records. The records saved at `zs` carry only the
+    # latest scaling, and integration steps can be much shorter than the spacing of `zs`,
+    # so several scalings can fall between two saved heights.
+    scalings = Scaling[]
+    # A callable struct (not a closure) holds the vector so it is not boxed.
+    scale_and_record = ScaleAndRecord(scalings)
 
     # saved_positions=(true, true) because we discontinuously modify `u`.
     # This is independent of `saveat` and `save_everystep`
-    cb = DiscreteCallback(scalingcondition, scale_and_record!; save_positions=(true, true))
+    cb = DiscreteCallback(scalingcondition, scale_and_record; save_positions=(true, true))
 
     saved_values = SavedValues(Float64, ScaleRecord)
     sizehint!(saved_values.t, length(zs))
@@ -395,14 +464,7 @@ function integratewavefields(zs, ea::EigenAngle, frequency::Frequency, bfield::B
                 dt=dt, maxiters=maxiters,
                 abstol=tolerance, reltol=tolerance)
 
-    if unscale
-        e = unscalewavefields(saved_values, scalings)
-    else
-        records = saved_values.saveval
-        e = [records[i].e for i in eachindex(records)]
-    end
-
-    return e
+    return saved_values, scalings
 end
 
 """
