@@ -477,6 +477,11 @@ both columns of `e` for the total wavefield at the ground as ``e = b1*e1 + b2*e2
 The `b1` and `b2` that satisfy the waveguide boundary conditions are only valid for true
 eigenangles of the waveguide.
 
+If `isotropic` is `true`, the TE and TM waves are decoupled and each mode is purely TM
+(``Ey = 0``) or purely TE (``Hy = 0``). `e1` and `e2` are then combined to give the mode
+only its own polarization at the ground, whichever of them carries the TM and TE waves and
+in whatever mixture.
+
 !!! note
 
     This function assumes that the reflection coefficients `R` and `Rg` and the wavefield
@@ -499,13 +504,16 @@ function boundaryscalars(R, Rg, e1, e2, isotropic::Bool=false)
     perp = 1 - R[2,2]*Rg[2,2]
 
     if isotropic
+        # The integration does not order `e1` and `e2` as one TM and one TE wavefield, so
+        # eliminate the other polarization instead of picking a column
+        den = hy1*ey2 - hy2*ey1
         if abs2(paral) < abs2(perp)
-            b1 = hy0/hy1
-            b2 = zero(hy1)
+            b1 = hy0*ey2/den
+            b2 = -hy0*ey1/den
             # eyg = 0
         else
-            b1 = zero(ey2)
-            b2 = ey0/ey2
+            b1 = -ey0*hy2/den
+            b2 = ey0*hy1/den
             # hyg = 0
         end
     else
