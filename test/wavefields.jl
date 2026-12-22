@@ -359,6 +359,17 @@ end
             test_integratewavefields_homogeneous(scn)
         end
 
+        for scn in (resonant_scenario, verticalB_scenario)
+            test_unscalewavefields(scn.ea, scn.tx.frequency, scn.bfield, scn.species,
+                                   LMPParams())
+        end
+        # A night ionosphere integrated from 150 km, where most steps are much shorter
+        test_unscalewavefields(EigenAngle(deg2rad(85 - 0.3im)), Frequency(24e3),
+            BField(50e-6, deg2rad(60), deg2rad(45)),
+            Species(QE, ME, z->waitprofile(z, 85, 0.5; cutoff_low=40e3),
+                    electroncollisionfrequency),
+            LMPParams(topheight=150e3))
+
         test_fieldstrengths_decoupled(isotropicB_resonant_scenario)
         test_boundaryscalars_nearlydecoupled(isotropicB_resonant_scenario)
         @test_skip test_boundaryscalars(isotropicB_resonant_scenario)
