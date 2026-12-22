@@ -154,6 +154,110 @@ function test_boundaryscalars(scenario)
     @test a2 ≈ b2
 end
 
+# Tolerances tight enough for the eigenangles and wavefields of the decoupled tests below
+const DECOUPLED_TEST_PARAMS = LMPParams(
+    integrationparams=IntegrationParams(tolerance=1e-10),
+    wavefieldintegrationparams=IntegrationParams(solver=Tsit5(), tolerance=1e-10),
+    finderparams=FinderParams(tol=1e-9, maxadaptivenodes=8000, maxnodes=40000,
+                              numtasks=Threads.nthreads()))
+
+# Integration tolerance for the fixed-root field test below; tighter tolerances make the
+# wavefield integration fail to converge for the near-vertical fields B along ±y.
+const DECOUPLED_FIELD_PARAMS = LMPParams(
+    integrationparams=IntegrationParams(tolerance=1e-8),
+    wavefieldintegrationparams=IntegrationParams(solver=Tsit5(), tolerance=1e-8))
+
+function test_fieldstrengths_decoupled(scenario)
+    # With the TE and TM waves decoupled, each mode is purely TM or purely TE, whichever
+    # integrated wavefield carries its polarization, and its fields at the ground satisfy
+    # Ampère's or Faraday's law at the impedance ground: Ex = -(√(Ng² - S²)/Ng²)Z₀Hy (TM) or
+    # Z₀Hx = √(Ng² - S²)Ey (TE).
+    @unpack tx, ground, species = scenario
+    frequency = tx.frequency
+    params = DECOUPLED_FIELD_PARAMS
+    zs = params.wavefieldheights
+    Ng² = complex(ground.ϵᵣ, -ground.σ/(frequency.ω*LMP.E0))
+    EH = Vector{SVector{6,ComplexF64}}(undef, length(zs))
+
+    # B along +y and -y, and negligible: `BField(B, dip, azimuth)` warns for dips within ±1°
+    # of horizontal and replaces a zero field by 1e-16 T. Each `bfield` is paired with a
+    # fixed root of its mode equation so the test does not depend on the randomized mode
+    # search.
+    dipwarning = (:warn, r"dip angles between ±1°")
+    zerowarning = (:info, r"magnitude of exactly 0")
+    bfields = (scenario.bfield,
+               (@test_logs dipwarning BField(50e-6, 0, -π/2)),
+               (@test_logs zerowarning BField(0, deg2rad(60), deg2rad(45))))
+    eas = (EigenAngle(1.4741687969636261 - 0.009910765315863853im),
+           EigenAngle(1.311511675307249 - 0.029742049141702646im),
+           EigenAngle(1.4722784468440309 - 0.010489856799323528im))
+    for (bfield, ea) in zip(bfields, eas)
+        @test LMP.isisotropic(bfield)
+
+        waveguide = HomogeneousWaveguide(bfield, species, ground)
+        modeequation = PhysicalModeEquation(frequency, waveguide)
+        @test isroot(LMP.solvemodalequation(ea, modeequation))
+
+        LMP.fieldstrengths!(EH, zs, ea, frequency, bfield, species, ground; params=params)
+        ex, ey, ez, hx, hy, hz = EH[end]
+        q = sqrt(Ng² - ea.sin²θ)
+
+        e = LMP.integratewavefields(zs, ea, frequency, bfield, species; params=params)
+        R = LMP.bookerreflection(ea, e[end])
+        Rg = LMP.fresnelreflection(ea, ground, frequency)
+        paral, perp = 1 - R[1,1]*Rg[1,1], 1 - R[2,2]*Rg[2,2]
+        field = SVector(ex, ey, ez, hx, hy, hz)
+        if abs2(paral) < abs2(perp)  # TM mode, as `boundaryscalars` decides
+            # The decoupled boundary scalars force Ey = 0 and normalize to Hy = 1
+            @test max(abs(ey), abs(hx)) < 1e-6*norm(field)
+            @test ex ≈ -q/Ng²*hy  rtol=1e-3
+        else  # TE mode
+            # The decoupled boundary scalars force Hy = 0 and normalize to Ey = 1
+            @test max(abs(ex), abs(hy)) < 1e-6*norm(field)
+            @test hx ≈ q*ey  rtol=1e-3
+        end
+    end
+end
+
+function test_boundaryscalars_nearlydecoupled(scenario)
+    # Just outside the tolerance of `isisotropic` the coupled boundary scalars are well
+    # conditioned, and the decoupled ones must give nearly the same field of each mode.
+    @unpack tx, ground, species = scenario
+    frequency = tx.frequency
+    params = DECOUPLED_TEST_PARAMS
+    zs = params.wavefieldheights
+
+    bfield = BField(50e-6, cosd(90.2), sind(90.2), 0)  # horizontal, 0.2° from +y
+    @test !LMP.isisotropic(bfield)
+    waveguide = HomogeneousWaveguide(bfield, species, ground)
+    modeequation = PhysicalModeEquation(frequency, waveguide)
+
+    # One fixed TM mode and one fixed TE mode (the mode search is random)
+    eas = (EigenAngle(1.082684989977323 - 0.02306680515110718im),
+           EigenAngle(1.3727940609636156 - 0.014229869959723003im))
+    for ea in eas
+        @test isroot(LMP.solvemodalequation(ea, modeequation; params=params), atol=1e-4)
+
+        e = LMP.integratewavefields(zs, ea, frequency, bfield, species; params=params)
+        R = LMP.bookerreflection(ea, e[end])
+        Rg = LMP.fresnelreflection(ea, ground, frequency)
+        a1, a2 = LMP.boundaryscalars(R, Rg, e[end], false)
+        b1, b2 = LMP.boundaryscalars(R, Rg, e[end], true)
+        coupled = e[end][:,1]*a1 + e[end][:,2]*a2
+        decoupled = e[end][:,1]*b1 + e[end][:,2]*b2
+
+        # The same field up to its normalization, which differs for TE modes, and up to the
+        # small coupling that the decoupled scalars neglect
+        c = dot(coupled, decoupled)/dot(coupled, coupled)
+        paral, perp = 1 - R[1,1]*Rg[1,1], 1 - R[2,2]*Rg[2,2]
+        if abs2(paral) < abs2(perp)  # TM mode
+            @test norm(decoupled - c*coupled) < 1e-3*norm(decoupled)
+        else  # TE mode
+            @test norm(decoupled - c*coupled) < 2e-2*norm(decoupled)
+        end
+    end
+end
+
 function test_fieldstrengths(scenario)
     @unpack bfield, tx, ground, species = scenario
     modes, wavefields = randomwavefields()
@@ -223,6 +327,8 @@ end
             test_integratewavefields_homogeneous(scn)
         end
 
+        test_fieldstrengths_decoupled(isotropicB_resonant_scenario)
+        test_boundaryscalars_nearlydecoupled(isotropicB_resonant_scenario)
         @test_skip test_boundaryscalars(isotropicB_resonant_scenario)
     end
 
