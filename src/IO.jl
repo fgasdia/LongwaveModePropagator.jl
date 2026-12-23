@@ -423,18 +423,22 @@ function buildwaveguide(s::TableInput, i)
 end
 
 """
-    buildrun(s::ExponentialInput; mesh=nothing, unwrap=true, params=LMPParams())
-    buildrun(s::TableInput; mesh=nothing, unwrap=true, params=LMPParams())
-    buildrun(s::BatchInput; mesh=nothing, unwrap=true, params=LMPParams())
+    buildrun(s::ExponentialInput; modes=nothing, mesh=nothing, unwrap=true, params=LMPParams())
+    buildrun(s::TableInput; modes=nothing, mesh=nothing, unwrap=true, params=LMPParams())
+    buildrun(s::BatchInput; modes=nothing, mesh=nothing, unwrap=true, params=LMPParams())
 
 Build LMP structs from an `Input` and run `LMP`.
+
+Precomputed `modes` may be provided, matching what `propagate` accepts: a `Vector{EigenAngle}`
+for a homogeneous waveguide or a vector of `Vector{EigenAngle}` for a segmented waveguide.
 
 For `TableInput`s, a FritschButland monotonic interpolation is performed over `density` and
 `collision_frequency`.
 """
 buildrun
 
-function buildrun(s::ExponentialInput; mesh=nothing, unwrap=true, params=LMPParams())
+function buildrun(s::ExponentialInput; modes=nothing, mesh=nothing, unwrap=true,
+    params=LMPParams())
     if length(s.segment_ranges) == 1
         # HomogeneousWaveguide
         bfield = BField(only(s.b_mags), only(s.b_dips), only(s.b_azs))
@@ -454,12 +458,14 @@ function buildrun(s::ExponentialInput; mesh=nothing, unwrap=true, params=LMPPara
         rx = GroundSampler(s.output_ranges, s.fieldcomponent)
     end
 
-    _, amp, phase = propagate(waveguide, tx, rx; mesh=mesh, unwrap=unwrap, params=params)
+    _, amp, phase = propagate(waveguide, tx, rx; modes=modes, mesh=mesh, unwrap=unwrap,
+                              params=params)
 
     return buildoutput(s, amp, phase)
 end
 
-function buildrun(s::TableInput; mesh=nothing, unwrap=true, params=LMPParams())
+function buildrun(s::TableInput; modes=nothing, mesh=nothing, unwrap=true,
+    params=LMPParams())
 
     if length(s.segment_ranges) == 1
         # HomogeneousWaveguide
@@ -483,12 +489,13 @@ function buildrun(s::TableInput; mesh=nothing, unwrap=true, params=LMPParams())
         rx = GroundSampler(s.output_ranges, s.fieldcomponent)
     end
 
-    _, amp, phase = propagate(waveguide, tx, rx; mesh=mesh, unwrap=unwrap, params=params)
+    _, amp, phase = propagate(waveguide, tx, rx; modes=modes, mesh=mesh, unwrap=unwrap,
+                              params=params)
 
     return buildoutput(s, amp, phase)
 end
 
-function buildrun(s::BatchInput; mesh=nothing, unwrap=true, params=LMPParams())
+function buildrun(s::BatchInput; modes=nothing, mesh=nothing, unwrap=true, params=LMPParams())
 
     consistentfieldcomponents(s) || throw(ArgumentError(
         "all inputs in a BatchInput must sample the same fieldcomponent"))
@@ -499,7 +506,9 @@ function buildrun(s::BatchInput; mesh=nothing, unwrap=true, params=LMPParams())
     batch.datetime = Dates.now()
 
     @progress name = "Batch inputs" for i in eachindex(s.inputs)
-        output = buildrun(s.inputs[i]; mesh=mesh, unwrap=unwrap, params=params)
+        input_modes = isnothing(modes) ? nothing : modes[i]
+        output = buildrun(s.inputs[i]; modes=input_modes, mesh=mesh, unwrap=unwrap,
+                          params=params)
         push!(batch.outputs, output)
     end
 
@@ -507,15 +516,18 @@ function buildrun(s::BatchInput; mesh=nothing, unwrap=true, params=LMPParams())
 end
 
 """
-    buildrunsave(outfile, s::BatchInput; append=false, mesh=nothing, unwrap=true, params=LMPParams())
+    buildrunsave(outfile, s::BatchInput; modes=nothing, append=false, mesh=nothing, unwrap=true, params=LMPParams())
 
 Similar to `buildrun`, except it saves results into `outfile` as `s` is processed.
+
+Precomputed `modes` may be provided as for `buildrun`: a vector with one element per input
+in `s` (each itself a mode vector, or a vector of mode vectors for a segmented waveguide).
 
 If `append=true`, this function parses `outfile` for preexisting results and only runs the
 remaining scenarios in `s`. Otherwise, a new `BatchOutput` is created.
 """
-function buildrunsave(outfile, s::BatchInput; append=false, mesh=nothing, unwrap=true,
-    params=LMPParams())
+function buildrunsave(outfile, s::BatchInput; modes=nothing, append=false, mesh=nothing,
+    unwrap=true, params=LMPParams())
 
     consistentfieldcomponents(s) || throw(ArgumentError(
         "all inputs in a BatchInput must sample the same fieldcomponent"))
@@ -548,7 +560,9 @@ function buildrunsave(outfile, s::BatchInput; append=false, mesh=nothing, unwrap
             continue
         end
 
-        output = buildrun(s.inputs[i]; mesh=mesh, unwrap=unwrap, params=params)
+        input_modes = isnothing(modes) ? nothing : modes[i]
+        output = buildrun(s.inputs[i]; modes=input_modes, mesh=mesh, unwrap=unwrap,
+                          params=params)
         push!(batch.outputs, output)
 
         json_str = JSON.json(batch)
