@@ -71,9 +71,9 @@ function test_integratewavefields_incomplete(scenario)
 
     # The solver warns when it reaches `maxiters`
     Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-        @test_throws ErrorException LMP.integratewavefields(zs, ea, tx.frequency, bfield,
+        @test_throws "The wavefield integration stopped" LMP.integratewavefields(zs, ea, tx.frequency, bfield,
                                                             species; params=params)
-        @test_throws ErrorException LMP.fieldstrengths!(EH, zs, ea, tx.frequency, bfield,
+        @test_throws "The wavefield integration stopped" LMP.fieldstrengths!(EH, zs, ea, tx.frequency, bfield,
                                                         species, ground; params=params)
     end
 end

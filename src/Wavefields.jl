@@ -477,7 +477,6 @@ function integratewavefields_records(zs, ea::EigenAngle, frequency::Frequency,
               "$saved, above the last height of `zs` ($(last(zs)) m). Increasing "*
               "`wavefieldintegrationparams.maxiters` may help.")
     end
-e
     return saved_values, scalings
 end
 
