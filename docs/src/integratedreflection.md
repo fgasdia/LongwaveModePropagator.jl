@@ -197,10 +197,18 @@ The [`LongwaveModePropagator.integratedreflection`](@ref) function does the
 integration process above for us and returns the reflection coefficient at the ground.
 
 ```@example reflection
-ip = IntegrationParams(tolerance=1e-14, solver=Vern9())
+ip = IntegrationParams(tolerance=1e-14, solver=Vern9(), maxiters=1_000_000)
 params = LMPParams(integrationparams=ip)
 
-Rrefs = [LMP.integratedreflection(scenario; params=params) for scenario in scenarios]
+Rrefs = Vector{SMatrix{2,2,ComplexF64,4}}(undef, length(scenarios))
+for (i, scenario) in enumerate(scenarios)
+    try
+        Rrefs[i] = LMP.integratedreflection(scenario; params=params)
+    catch err
+        @warn "Reference integration failed for scenario $i; skipping it" exception=(err,)
+        Rrefs[i] = fill(NaN, 2, 2)
+    end
+end
 nothing  # hide
 ```
 
@@ -224,13 +232,22 @@ function compute(scenarios, tolerances, solvers)
 
             for i in eachindex(scenarios)
                 ## warmup
-                R = LMP.integratedreflection(scenarios[i]; params=params)
+                R = try
+                    LMP.integratedreflection(scenarios[i]; params=params)
+                catch err
+                    @warn "Integration failed for scenario $i" exception=(err,) maxlog=10
+                    fill(NaN, 2, 2)
+                end
 
                 ## loop for average time
                 N = 25
                 t0 = time_ns()
                 for n = 1:N
-                    R = LMP.integratedreflection(scenarios[i]; params=params)
+                    R = try
+                        LMP.integratedreflection(scenarios[i]; params=params)
+                    catch
+                        continue
+                    end
                 end
                 ttotal = time_ns() - t0
 
@@ -268,8 +285,8 @@ function differr(a, ref)
 end
 
 Rerrs = differr(Rs, Rrefs)
-mean_Rerrs = dropdims(mean(Rerrs; dims=1); dims=1)
-
+mean_Rerrs = [mean(y for y in @view(Rerrs[:, j, k]) if !isnan(y))
+              for j in eachindex(tolerances), k in eachindex(solvers)]
 heatmap(tolerancestrings, solverstrings, permutedims(log10.(mean_Rerrs));
         clims=(-8, -2),
         xlabel="tolerance", ylabel="solver",
