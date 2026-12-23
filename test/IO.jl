@@ -264,7 +264,7 @@ read_corrupted_basic() = JSON.parsefile("corrupted_basic.json", ExponentialInput
 
 function run_basic()
     s = LMP.parse("basic.json")
-    output = LMP.buildrun(s)
+    output = LMP.buildrun(s; modes=input_modes(s))
     return output
 end
 
@@ -278,6 +278,7 @@ function run_basic_fieldcomponent(fieldcomponent::Fields.Field)
     else
         error("Invalid field component: $fieldcomponent")
     end
+    # Without precomputed modes to test the default `buildrun` path
     output = LMP.buildrun(s)
     return output
 end
@@ -288,13 +289,13 @@ function run_basic_power(power::Float64)
     else
         s = LMP.parse("basic-power.json")
     end
-    output = LMP.buildrun(s)
+    output = LMP.buildrun(s; modes=input_modes(s))
     return output
 end
 
 function run_table()
     s = LMP.parse("table.json")
-    output = LMP.buildrun(s)
+    output = LMP.buildrun(s; modes=input_modes(s))
     return output
 end
 
@@ -304,13 +305,13 @@ function run_table_power(power::Float64)
     else
         s = LMP.parse("table-power.json")
     end
-    output = LMP.buildrun(s)
+    output = LMP.buildrun(s; modes=input_modes(s))
     return output
 end
 
 function run_batchbasic()
     s = LMP.parse("batchbasic.json")
-    output = LMP.buildrun(s)
+    output = LMP.buildrun(s; modes=input_modes(s))
     return output
 end
 
@@ -320,26 +321,27 @@ function run_batchbasic_power(power::Float64)
     else
         s = LMP.parse("batchbasic-power.json")
     end
-    output = LMP.buildrun(s)
+    output = LMP.buildrun(s; modes=input_modes(s))
     return output
 end
 
 function run_batchbasicsave()
     s = LMP.parse("batchbasic.json")
-    output = LMP.buildrunsave("batchbasictest.json", s)
+    output = LMP.buildrunsave("batchbasictest.json", s; modes=input_modes(s))
     sres = LMP.parse("batchbasictest.json")
     return sres
 end
 
 function run_batchtablesave()
     s = LMP.parse("batchtable.json")
-    output = LMP.buildrunsave("batchtabletest.json", s)
+    output = LMP.buildrunsave("batchtabletest.json", s; modes=input_modes(s))
     sres = LMP.parse("batchtabletest.json")
     return sres
 end
 
 function basic_lmp()
-    output = LMP.propagate("basic.json")
+    s = LMP.parse("basic.json")
+    output = LMP.propagate("basic.json"; modes=input_modes(s))
 
     # Compare to a `propagate` call with waveguide arguments
     tx = Transmitter(24e3)
@@ -364,7 +366,7 @@ function basic_lmp()
         ) for i = 1:4]
     )
 
-    _, a, p = propagate(wvg, tx, rx)
+    _, a, p = propagate(wvg, tx, rx; modes=input_modes(s))
     
     @test meanabsdiff(a, output.amplitude) < 0.1
     @test meanabsdiff(p, output.phase) < 0.01
