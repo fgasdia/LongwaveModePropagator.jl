@@ -388,6 +388,10 @@ Compute wavefields vectors `e` at `zs` by downward integration over heights `zs`
 `params.integrationparams`.
 
 `unscale` corrects scaling of wavefields with `unscalewavefields`.
+
+An error is thrown if the integration stops before reaching the last height of `zs`, for
+example because `params.wavefieldintegrationparams.maxiters` is too small for the
+tolerance and the ionosphere.
 """
 function integratewavefields(zs, ea::EigenAngle, frequency::Frequency, bfield::BField,
     species; params=LMPParams(), unscale=true)
@@ -464,6 +468,15 @@ function integratewavefields_records(zs, ea::EigenAngle, frequency::Frequency,
                 dt=dt, maxiters=maxiters,
                 abstol=tolerance, reltol=tolerance)
 
+    # The solver can stop early, e.g. when `maxiters` is reached. The saved fields would
+    # then end above the bottom of `zs`, and the last of them would be taken for the ground.
+    if length(saved_values.t) != length(zs)
+        saved = isempty(saved_values.t) ? "no height" :
+            "heights down to $(last(saved_values.t)) m"
+        error("The wavefield integration stopped (retcode $(sol.retcode)) after saving "*
+              "$saved, above the last height of `zs` ($(last(zs)) m). Increasing "*
+              "`wavefieldintegrationparams.maxiters` may help.")
+    end
     return saved_values, scalings
 end
 

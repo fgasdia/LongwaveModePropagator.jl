@@ -60,6 +60,24 @@ function test_WavefieldIntegrationParams(scenario)
     @test w1 == w2
 end
 
+function test_integratewavefields_incomplete(scenario)
+    # If the solver stops before the last height (here at `maxiters`), the wavefields that
+    # were saved end above the ground and must not be returned as if they reached it
+    @unpack ea, bfield, tx, species, ground = scenario
+    ip = IntegrationParams(solver=Tsit5(), tolerance=1e-6, maxiters=100)
+    params = LMPParams(wavefieldintegrationparams=ip)
+    zs = params.wavefieldheights
+    EH = Vector{SVector{6,ComplexF64}}(undef, length(zs))
+
+    # The solver warns when it reaches `maxiters`
+    Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+        @test_throws "The wavefield integration stopped" LMP.integratewavefields(zs, ea, tx.frequency, bfield,
+                                                            species; params=params)
+        @test_throws "The wavefield integration stopped" LMP.fieldstrengths!(EH, zs, ea, tx.frequency, bfield,
+                                                        species, ground; params=params)
+    end
+end
+
 function test_integratewavefields_homogeneous(scenario)
     #==
     Check wavefields in homogeneous ionosphere are valid solutions to wave equation.
@@ -354,6 +372,9 @@ end
         end
         for scn in (resonant_scenario, )
             test_wavefieldreflection_resonant(scn)
+        end
+        for scn in (resonant_scenario, verticalB_scenario)
+            test_integratewavefields_incomplete(scn)
         end
         for scn in (homogeneousiono_scenario, )
             test_integratewavefields_homogeneous(scn)
