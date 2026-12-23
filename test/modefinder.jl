@@ -87,6 +87,22 @@ function test_dRdθdz(scenario)
     end
 end
 
+function test_integratedreflection_incomplete(scenario)
+    # If the solver stops before `BOTTOMHEIGHT` (here at `maxiters`), the reflection
+    # coefficients must not be returned as if they were at the ground
+    @unpack ea, tx, bfield, species, ground = scenario
+    ip = IntegrationParams(maxiters=100)
+    params = LMPParams(integrationparams=ip)
+    waveguide = HomogeneousWaveguide(bfield, species, ground)
+    me = PhysicalModeEquation(ea, tx.frequency, waveguide)
+
+    # The solver warns when it reaches `maxiters`
+    Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+        @test_throws "The reflection integration stopped" LMP.integratedreflection(me; params=params)
+        @test_throws "The reflection integration stopped" LMP.integratedreflection(me, LMP.Dθ(); params=params)
+    end
+end
+
 function test_integratedreflection_vertical(scenario)
     @unpack tx, ground, bfield, species = scenario
 
@@ -317,6 +333,9 @@ end
     for scn in (resonant_scenario, )
         test_roots(scn)
         test_modalequation_resonant(scn)
+    end
+    for scn in (resonant_scenario, verticalB_scenario)
+        test_integratedreflection_incomplete(scn)
     end
     for scn in (verticalB_scenario, )
         test_integratedreflection_vertical(scn)
