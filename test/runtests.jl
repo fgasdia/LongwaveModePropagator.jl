@@ -156,15 +156,6 @@ const θs = [complex(r,i) for r = range(deg2rad(60), deg2rad(89); length=30) for
 maxabsdiff(a, b) = maximum(x -> isfinite(x) ? abs(x) : -Inf, a - b)
 meanabsdiff(a, b) = mean(x -> isfinite(x) ? abs(x) : 0, a - b)
 
-function findroots(scenario)
-    @unpack bfield, species, ground, tx = scenario
-    w = HomogeneousWaveguide(bfield, species, ground)
-    me = PhysicalModeEquation(tx.frequency, w)
-    origcoords = LMP.defaultmesh(tx.frequency)
-    return findmodes(me, origcoords)
-end
-
-
 @testset "LongwaveModePropagator" begin
     include("EigenAngles.jl")
     include("Geophysics.jl")

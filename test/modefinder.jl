@@ -251,9 +251,11 @@ function test_findmodes(scenario)
 
     for m in modes
         f = LMP.solvemodalequation(m, modeequation; params=params)
-        isroot(f) || return f
+        isroot(f) || return modes
         @test isroot(f)
     end
+
+    return modes
 end
 
 ########
@@ -306,19 +308,11 @@ end
         test_solvemodalequation(scn)
         test_modalequation_deriv(scn)
 
-        test_findmodes(scn)
+        modes = test_findmodes(scn)
+        TEST_MODES[scn] = modes
     end
-    
-    test_dmodalequation_singular()
 
-    # Fill in TEST_MODES
-    @info "  Mode finding..."
-    for scenario in (verticalB_scenario, resonant_scenario, nonresonant_scenario,
-        multiplespecies_scenario)
-        if !haskey(TEST_MODES, scenario)
-            TEST_MODES[scenario] = findroots(scenario)
-        end
-    end
+    test_dmodalequation_singular()
 
     for scn in (resonant_scenario, )
         test_roots(scn)

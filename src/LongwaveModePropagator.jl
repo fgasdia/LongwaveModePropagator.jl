@@ -213,21 +213,31 @@ end
 
 """
     propagate(waveguide::SegmentedWaveguide, tx::Emitter, rx::AbstractSampler;
-              mesh=nothing, params=LMPParams())
+              modes::Union{Nothing,Vector{Vector{EigenAngle}}}=nothing, mesh=nothing,
+              params=LMPParams())
 
 Compute electric field `E`, `amplitude`, and `phase` at `rx` through a `SegmentedWaveguide`.
 
+Precomputed `modes` for each segment can optionally be provided as a vector of
+`Vector{EigenAngle}`, one per segment. By default, modes are found with [`findmodes`](@ref).
+
 If `mesh = nothing`, use [`defaultmesh`](@ref) to generate `mesh` for the mode finding
-algorithm.
+algorithm. This is ignored for a segment if its `modes` are provided.
 """
 function propagate(waveguide::SegmentedWaveguide, tx::Emitter, rx::AbstractSampler;
-    mesh=nothing, unwrap=true, params=LMPParams())
+    modes::Union{Nothing,Vector{Vector{EigenAngle}}}=nothing, mesh=nothing, unwrap=true,
+    params=LMPParams())
 
     if isnothing(mesh)
         mesh = defaultmesh(tx.frequency)
     end
 
     J = length(waveguide)  # number of waveguide segments
+
+    if !isnothing(modes) && length(modes) != J
+        throw(ArgumentError("length(modes) = $(length(modes)) must equal the number of "*
+                            "waveguide segments, $(J)"))
+    end
 
     heighttype = typeof(params.wavefieldheights)
     wavefields_vec = Vector{Wavefields{heighttype}}(undef, J)
@@ -237,16 +247,19 @@ function propagate(waveguide::SegmentedWaveguide, tx::Emitter, rx::AbstractSampl
     for j in 1:J
         wvg = waveguide[j]
 
-        modeequation = PhysicalModeEquation(tx.frequency, wvg)
-
-        modes = findmodes(modeequation, mesh; params=params)
+        segment_modes = if isnothing(modes)
+            modeequation = PhysicalModeEquation(tx.frequency, wvg)
+            findmodes(modeequation, mesh; params=params)
+        else
+            modes[j]
+        end
 
         # adjoint wavefields are wavefields through adjoint waveguide, but for same modes
         # as wavefield
         adjwvg = adjoint(wvg)
 
-        wavefields = Wavefields(params.wavefieldheights, modes)
-        adjwavefields = Wavefields(params.wavefieldheights, modes)
+        wavefields = Wavefields(params.wavefieldheights, segment_modes)
+        adjwavefields = Wavefields(params.wavefieldheights, segment_modes)
 
         calculate_wavefields!(wavefields, adjwavefields, tx.frequency, wvg, adjwvg;
                               params=params)
@@ -275,14 +288,16 @@ function propagate(waveguide::SegmentedWaveguide, tx::Emitter, rx::AbstractSampl
 end
 
 """
-    propagate(file::AbstractString, outfile=missing; incrementalwrite=false, append=false,
-              mesh=nothing)
+    propagate(file::AbstractString, outfile=missing; modes=nothing, incrementalwrite=false,
+              append=false, mesh=nothing)
 
 Run the model scenario described by `file` and save the results as `outfile`.
 
+Precomputed `modes` may be provided, as for [`buildrun`](@ref).
+
 If `outfile = missing`, the output file name will be `\$(file)_output.json`.
 """
-function propagate(file::AbstractString, outfile=missing; incrementalwrite=false,
+function propagate(file::AbstractString, outfile=missing; modes=nothing, incrementalwrite=false,
     append=false, mesh=nothing, unwrap=true, params=LMPParams())
 
     ispath(file) || error("$file is not a valid file name")
@@ -298,9 +313,10 @@ function propagate(file::AbstractString, outfile=missing; incrementalwrite=false
     if incrementalwrite
         s isa BatchInput || throw(ArgumentError("incrementalwrite only supported for"*
                                                 "BatchInput files"))
-        output = buildrunsave(outfile, s; append=append, mesh=mesh, unwrap=unwrap, params=params)
+        output = buildrunsave(outfile, s; modes=modes, append=append, mesh=mesh, unwrap=unwrap,
+                              params=params)
     else
-        output = buildrun(s; mesh=mesh, unwrap=unwrap, params=params)
+        output = buildrun(s; modes=modes, mesh=mesh, unwrap=unwrap, params=params)
 
         json_str = JSON.json(output)
 

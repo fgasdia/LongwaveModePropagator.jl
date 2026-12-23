@@ -1,8 +1,8 @@
-function test_lmp(scenario)
+function test_lmp(scenario, modes)
     @unpack tx, rx, bfield, species, ground = scenario
     waveguide = HomogeneousWaveguide(bfield, species, ground)
 
-    E, amplitude, phase = propagate(waveguide, tx, rx)
+    E, amplitude, phase = propagate(waveguide, tx, rx; modes=modes)
 
     lmp_d = collect(distance(rx, tx)/1e3)
     lmp_a = amplitude
@@ -49,11 +49,19 @@ end
         segmented_scenario=>"segmented.log")
 
     @info "  Running:"
+    lmpargs = Dict(
+        verticalB_scenario => TEST_MODES[verticalB_scenario],
+        resonant_scenario => TEST_MODES[resonant_scenario],
+        nonresonant_scenario => TEST_MODES[nonresonant_scenario],
+        # Same waveguide as `resonant_scenario`
+        resonant_elevatedrx_scenario => TEST_MODES[resonant_scenario],
+        resonant_horizontal_scenario => TEST_MODES[resonant_scenario],
+    )
     for scn in (verticalB_scenario, resonant_scenario, nonresonant_scenario,
         resonant_elevatedrx_scenario, resonant_horizontal_scenario,)
 
         @info "    "*files[scn]
-        compare(joinpath(LWPC_PATH, files[scn]), test_lmp(scn)...)
+        compare(joinpath(LWPC_PATH, files[scn]), test_lmp(scn, lmpargs[scn])...)
     end
     for scn in (segmented_scenario,)
         @info "    "*files[scn]
