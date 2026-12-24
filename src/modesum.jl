@@ -8,6 +8,18 @@ Excitation factor, height gain functions, and electric field mode sum
 const NUMFIELDCOMPONENTS = 6
 
 """
+    isprincipallyTM(R, Rg)
+
+Return `true` if the mode with reflection coefficients `R` and `Rg` is principally TM, i.e.
+its TM round-trip factor `1 - R[1,1]*Rg[1,1]` is smaller than the TE factor
+`1 - R[2,2]*Rg[2,2]`.
+
+Used to select the well-conditioned branch of the polarization ratio and which component is
+normalized at the ground.
+"""
+isprincipallyTM(R, Rg) = abs2(1 - R[1,1]*Rg[1,1]) < abs2(1 - R[2,2]*Rg[2,2])
+
+"""
     ExcitationFactor{T,T2}
 
 Constants used in calculating excitation factors and height gains.
@@ -99,13 +111,13 @@ function excitationfactorconstants(ea₀, R, Rg, frequency, ground; params=LMPPa
     # ``EyHy = ey/hy``. Also known as `f0fr` or `f`.
     # It is a polarization ratio that adds the proper amount of TE wave when the y component
     # of the magnetic field is normalized to unity at the ground.
-    # A principally TE mode will have `1 - R[1,1]*Rg[1,1]` very small and EyHy will be very
-    # small, so we use the first equation below. Conversely, a principally TM mode will have
+    # A principally TM mode will have `1 - R[1,1]*Rg[1,1]` very small and EyHy will be very
+    # small, so we use the first equation below. Conversely, a principally TE mode will have
     # `1 - R[2,2]Rg[2,2]` very small and EyHy very large, resulting in the use of the second
     # equation below. [Ferguson1980] pg. 58 seems to suggest the use of the opposite, but
     # LWPC uses the form used here and this makes sense because there are more working
     # decimal places.
-    if abs2(1 - R[1,1]*Rg[1,1]) < abs2(1 - R[2,2]*Rg[2,2])
+    if isprincipallyTM(R, Rg)
         # EyHy = T₃/T₁
         EyHy = (1 + Rg[2,2])*R[2,1]*Rg[1,1]/((1 + Rg[1,1])*(1 - R[2,2]*Rg[2,2]))
     else
@@ -117,7 +129,8 @@ function excitationfactorconstants(ea₀, R, Rg, frequency, ground; params=LMPPa
 end
 
 """
-    excitationfactor(ea, dFdθ, R, Rg, efconstants::ExcitationFactor; params=LMPParams())
+    excitationfactor(ea, dFdθ, R, efconstants::ExcitationFactor; params=LMPParams(),
+        eynormalized=false)
 
 Compute excitation factors for the ``Hy`` field at the emitter returned as the tuple
 `(λv, λb, λe)` for vertical, broadside, and end-on dipoles. `dFdθ` is the derivative of the
@@ -134,6 +147,16 @@ factor for electric fields can be found as:
 - ``λz = -S₀λ``
 - ``λx = EyHy⋅λ``
 - ``λy = -λ``
+
+With `eynormalized = true`, return instead the excitation factors of the mode normalized by
+``Ey``, that is `EyHy` times those above. [`modeterms`](@ref) uses them for a principally TE
+mode of a waveguide whose TE and TM waves decouple, which has no ``Hy``.
+
+For a principally TE mode, ``T₁`` is computed from the mode condition
+``(1 - R₁₁Rg₁₁)(1 - R₂₂Rg₂₂) = Rg₁₁Rg₂₂R₁₂R₂₁`` as ``T₁ = T₃²T₄/T₂``, consistent with
+``EyHy = T₂/(T₃T₄)``. Its other form contains ``1 - R₂₂Rg₂₂``, which is nearly zero at such a
+mode and dominated by the error of the eigenangle; multiplied by `EyHy`, which contains
+``1/R₁₂``, that error grows without bound as the TE and TM waves decouple.
 
 !!! note
 
@@ -155,7 +178,8 @@ factor for electric fields can be found as:
     for air to air transmissions in the earth-ionosphere waveguide,” Radio Sci., vol. 21,
     no. 4, pp. 551–558, Jul. 1986, doi: 10.1029/RS021i004p00551.
 """
-function excitationfactor(ea, dFdθ, R, efconstants::ExcitationFactor; params=LMPParams())
+function excitationfactor(ea, dFdθ, R, efconstants::ExcitationFactor; params=LMPParams(),
+    eynormalized=false)
     S = ea.sinθ
     sqrtS = sqrt(S)
     S₀ = referencetoground(ea.sinθ; params=params)
@@ -171,17 +195,29 @@ function excitationfactor(ea, dFdθ, R, efconstants::ExcitationFactor; params=LM
 
     D₁₁ = (F₁h₁0 + F₂h₂0)^2
     D₁₂ = (F₁h₁0 + F₂h₂0)*(F₃h₁0 + F₄h₂0)
-    # D₂₂ = (F₃h₁0 + F₄h₂0)^2
+    D₂₂ = (F₃h₁0 + F₄h₂0)^2
 
     # `sqrtS` should be at `curvatureheight` because that is where `dFdθ` is evaluated
-    T₁ = sqrtS*(1 + Rg[1,1])^2*(1 - R[2,2]*Rg[2,2])/(dFdθ*Rg[1,1]*D₁₁)
-    # T₂ = sqrtS*(1 + Rg[2,2])^2*(1 - R[1,1]*Rg[1,1])/(dFdθ*Rg[2,2]*D₂₂)
     T₃ = sqrtS*(1 + Rg[1,1])*(1 + Rg[2,2])*R[2,1]/(dFdθ*D₁₂)
-    T₄ = R[1,2]/R[2,1]
+
+    if eynormalized
+        # EyHy times the factors below: -S₀T₃, T₂ and T₃
+        T₂ = sqrtS*(1 + Rg[2,2])^2*(1 - R[1,1]*Rg[1,1])/(dFdθ*Rg[2,2]*D₂₂)
+        return -S₀*T₃, T₂, T₃
+    end
+
+    if isprincipallyTM(R, Rg)
+        T₁ = sqrtS*(1 + Rg[1,1])^2*(1 - R[2,2]*Rg[2,2])/(dFdθ*Rg[1,1]*D₁₁)
+    else
+        # T₁ = T₃²T₄/T₂ from the mode condition, see the docstring
+        T₁ = sqrtS*(1 + Rg[1,1])^2*Rg[2,2]*R[1,2]*R[2,1]/(dFdθ*D₁₁*(1 - R[1,1]*Rg[1,1]))
+    end
+    # T₃T₄ with T₄ = R[1,2]/R[2,1], which is 0/0 where TE and TM waves decouple
+    T₃T₄ = sqrtS*(1 + Rg[1,1])*(1 + Rg[2,2])*R[1,2]/(dFdθ*D₁₂)
 
     # These are [Pappert1983] terms divided by `-S`, the factor between Hy and Ez
     λv = -S₀*T₁
-    λb = T₃*T₄
+    λb = T₃T₄
     λe = T₁
 
     return λv, λb, λe
@@ -310,7 +346,7 @@ Z₀Hz = S₀Ey and Z₀Hx = (dEy/dz)/(ik), while f_z is the Z₀Hy height gain
 
 The returned `txterm` is:
 ```math
-λ_v \cos(γ) f_z(zₜ) + λ_b \sin(γ)\sin(ϕ) f_y(zₜ) + λ_e \sin(γ)\cos(ϕ) f_z(zₜ)
+λ_v \cos(γ) f_z(zₜ) + λ_b \sin(γ)\sin(ϕ) f_y(zₜ) + λ_e \sin(γ)\cos(ϕ) f_x(zₜ)
 ```
 and `rxterm` is the height-gain function ``f(zᵣ)`` appropriate for `rx.fieldcomponent`:
 
@@ -322,6 +358,11 @@ and `rxterm` is the height-gain function ``f(zᵣ)`` appropriate for `rx.fieldco
 |      ``Hz``       |  ``S₀⋅EyHy⋅f_y``     |
 |      ``Hy``       |       ``f_z``        |
 |      ``Hx``       |  ``EyHy⋅f_y′/(ik)``   |
+
+A principally TE mode of a waveguide whose TE and TM waves decouple (`isisotropic`) has no
+``Hy`` to normalize by. Its terms are normalized by ``Ey`` instead, as
+[`fieldstrengths!`](@ref) normalizes its wavefields: `txterm` is multiplied and `rxterm` divided
+by `EyHy` (see [`excitationfactor`](@ref) and [`receiverterms`](@ref)).
 
 # References
 
@@ -359,7 +400,9 @@ function modeterms(modeequation, tx::Emitter, rx::AbstractSampler; params=LMPPar
     dFdθ, R, Rg = solvedmodalequation(modeequation; params=params)
     efconstants = excitationfactorconstants(ea₀, R, Rg, frequency, ground; params=params)
 
-    λv, λb, λe = excitationfactor(ea, dFdθ, R, efconstants; params=params)
+    eynormalized = iseynormalized(waveguide, R, Rg)
+    λv, λb, λe = excitationfactor(ea, dFdθ, R, efconstants; params=params,
+                                  eynormalized=eynormalized)
 
     # Transmitter term
     fzt, fyt, fxt, dfyt = heightgains(zt, ea₀, frequency, efconstants; params=params)
@@ -372,19 +415,49 @@ function modeterms(modeequation, tx::Emitter, rx::AbstractSampler; params=LMPPar
         fzr, fyr, fxr, dfyr = heightgains(zr, ea₀, frequency, efconstants; params=params)
     end
 
-    EyHy = efconstants.EyHy
-
-    rxEz = -S₀*fzr
-    rxEy = EyHy*fyr
-    rxEx = -fxr
-
-    rxHz = S₀*EyHy*fyr
-    rxHy = fzr
-    rxHx = EyHy*dfyr/(1im*frequency.k)
-
-    rxterm = SVector(rxEz, rxEy, rxEx, rxHz, rxHy, rxHx)
+    rxterm = receiverterms(fzr, fyr, fxr, dfyr, S₀, frequency, R, efconstants, eynormalized)
 
     return txterm, rxterm
+end
+
+"""
+    iseynormalized(waveguide, R, Rg)
+
+Return `true` if the mode terms of the mode with reflection coefficients `R` and `Rg` are
+normalized by ``Ey``: the mode is principally TE and the TE and TM waves of `waveguide`
+decouple (`isisotropic`), as in the decoupled form of [`boundaryscalars`](@ref).
+"""
+iseynormalized(waveguide, R, Rg) =
+    isisotropic(waveguide.bfield) && !isprincipallyTM(R, Rg)
+
+"""
+    receiverterms(fz, fy, fx, dfy, S₀, frequency, R, efconstants, eynormalized)
+
+Return the receiver terms `(Ez, Ey, Ex, Z₀Hz, Z₀Hy, Z₀Hx)` of a mode from its height gains: by
+default normalized by ``Hy``, with the TE gains scaled by `efconstants.EyHy`, or, if
+`eynormalized`, normalized by ``Ey``, with the TM gains scaled by ``Hy/Ey``. ``Hy/Ey`` is the
+reciprocal of the second form of `EyHy` in [`excitationfactorconstants`](@ref), computed
+without dividing by ``R₁₂``.
+"""
+function receiverterms(fz, fy, fx, dfy, S₀, frequency, R, efconstants, eynormalized)
+    if eynormalized
+        Rg = efconstants.Rg
+        HyEy = (1 + Rg[1,1])*R[1,2]*Rg[2,2]/((1 + Rg[2,2])*(1 - R[1,1]*Rg[1,1]))
+
+        return SVector(-S₀*HyEy*fz, fy, -HyEy*fx, S₀*fy, HyEy*fz, dfy/(1im*frequency.k))
+    end
+
+    EyHy = efconstants.EyHy
+
+    rxEz = -S₀*fz
+    rxEy = EyHy*fy
+    rxEx = -fx
+
+    rxHz = S₀*EyHy*fy
+    rxHy = fz
+    rxHx = EyHy*dfy/(1im*frequency.k)
+
+    return SVector(rxEz, rxEy, rxEx, rxHz, rxHy, rxHx)
 end
 
 # Specialized for the common case of `GroundSampler` and `Transmitter{VerticalDipole}`.
@@ -402,22 +475,17 @@ function modeterms(modeequation::ModeEquation, tx::Transmitter{VerticalDipole},
     dFdθ, R, Rg = solvedmodalequation(modeequation; params=params)
     efconstants = excitationfactorconstants(ea₀, R, Rg, frequency, ground; params=params)
 
-    λv, _, _ = excitationfactor(ea, dFdθ, R, efconstants; params=params)
+    eynormalized = iseynormalized(waveguide, R, Rg)
+    λv, _, _ = excitationfactor(ea, dFdθ, R, efconstants; params=params,
+                                eynormalized=eynormalized)
 
     # Transmitter term
     # TODO: specialized heightgains for z = 0
     fz, fy, fx, dfy = heightgains(0.0, ea₀, frequency, efconstants; params=params)
     txterm = λv*fz
 
-    EyHy = efconstants.EyHy
-
-    rxEz = -S₀*fz
-    rxEy = EyHy*fy
-    rxEx = -fx
-    rxHz = S₀*EyHy*fy
-    rxHy = fz
-    rxHx = EyHy*dfy/(1im*frequency.k)
-    rxterm = SVector(rxEz, rxEy, rxEx, rxHz, rxHy, rxHx)  # length == NUMFIELDCOMPONENTS
+    # length == NUMFIELDCOMPONENTS
+    rxterm = receiverterms(fz, fy, fx, dfy, S₀, frequency, R, efconstants, eynormalized)
 
     return txterm, rxterm
 end
