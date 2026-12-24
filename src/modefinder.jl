@@ -204,12 +204,13 @@ the ionosphere as if it were a sharp boundary at the stopping level with free sp
     reflexion of long radio waves from the ionosphere,” Proc. R. Soc. Lond. A, vol. 227,
     no. 1171, pp. 516–537, Feb. 1955.
 """
-function dRdz(R, modeequation, z)
+function dRdz(R, p, z)
+    modeequation, params = p
     @unpack ea, frequency = modeequation
 
     k = frequency.k
 
-    M = susceptibility(z, modeequation)#::SMatrix{3,3,ComplexF64,9}
+    M = susceptibility(z, modeequation; params=params)#::SMatrix{3,3,ComplexF64,9}
     T = tmatrix(ea, M)
     W11, W21, W12, W22 = wmatrix(ea, T)
 
@@ -279,7 +280,7 @@ function integratedreflection(modeequation::PhysicalModeEquation; params=LMPPara
     Mtop = susceptibility(topheight, modeequation; params=params)
     Rtop = bookerreflection(modeequation.ea, Mtop)
 
-    prob = ODEProblem{false}(dRdz, Rtop, (topheight, BOTTOMHEIGHT), modeequation)
+    prob = ODEProblem{false}(dRdz, Rtop, (topheight, BOTTOMHEIGHT), (modeequation, params))
 
     # WARNING: When save_on=false, don't try interpolating the solution!
     sol = solve(prob, solver; abstol=tolerance, reltol=tolerance,
