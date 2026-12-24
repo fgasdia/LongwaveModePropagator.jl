@@ -3,6 +3,7 @@ function test_propagate(scenario)
 
     waveguide = HomogeneousWaveguide(bfield, species, ground)
 
+    # Default mode search, used to compare against the precomputed-mode calls below
     E, amp, phase = propagate(waveguide, tx, rx)
     @test eltype(E) == ComplexF64
     @test eltype(amp) == Float64
@@ -34,20 +35,20 @@ function test_propagate(scenario)
 
     # Multiple fields
     fullrx = GroundSampler(rx.distance, Fields.E)
-    E7, amp7, phase7 = propagate(waveguide, tx, fullrx)
+    E7, amp7, phase7 = propagate(waveguide, tx, fullrx; modes=modes)
     @test meanabsdiff(E7[:,LMP.index(rx.fieldcomponent)], E) < 5
     @test meanabsdiff(amp7[:,LMP.index(rx.fieldcomponent)], amp) < 0.1
     @test meanabsdiff(phase7[:,LMP.index(rx.fieldcomponent)], phase) < 0.01
 
     distidx = findfirst(x->x==1000e3, rx.distance)
     fullrxpt = GroundSampler(1000e3, Fields.E)
-    E8, amp8, phase8 = propagate(waveguide, tx, fullrxpt)
+    E8, amp8, phase8 = propagate(waveguide, tx, fullrxpt; modes=modes)
     @test meanabsdiff(E8[LMP.index(rx.fieldcomponent)], E[distidx]) < 5
     @test meanabsdiff(amp8[LMP.index(rx.fieldcomponent)], amp[distidx]) < 0.1
     @test meanabsdiff(mod2pi(phase8[LMP.index(rx.fieldcomponent)]), mod2pi(phase[distidx])) < 0.01
 
     rxpt = GroundSampler(1000e3, Fields.Ez)
-    E9, amp9, phase9 = propagate(waveguide, tx, rxpt)
+    E9, amp9, phase9 = propagate(waveguide, tx, rxpt; modes=modes)
     @test meanabsdiff(E9, E[distidx]) < 5
     @test meanabsdiff(amp9, amp[distidx]) < 0.1
     @test meanabsdiff(mod2pi(phase9), mod2pi(phase[distidx])) < 0.01
