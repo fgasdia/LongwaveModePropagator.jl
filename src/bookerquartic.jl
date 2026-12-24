@@ -437,7 +437,7 @@ end
 
 # Whether the sine of the angle between `a` and `b` is at least `BOOKER_PARALLEL_TOLERANCE`
 independentwavefields(a, b) =
-    norm(b - (dot(a, b)/dot(a, a))*a) >= BOOKER_PARALLEL_TOLERANCE*norm(b)
+    norm(b - (sum(a .* b)/sum(a .* a))*a) >= BOOKER_PARALLEL_TOLERANCE*norm(b)
 
 function bookerwavefields(T::TMatrix, q)
     n₁ = bookerwavefieldnormalization(T, q[1])
