@@ -42,7 +42,7 @@ using Statistics
 using Plots
 using OrdinaryDiffEq
 using OrdinaryDiffEqVerner, OrdinaryDiffEqLowOrderRK, OrdinaryDiffEqAdamsBashforthMoulton
-using Interpolations
+using Interpolations, StaticArrays
 
 using LongwaveModePropagator
 using LongwaveModePropagator: StaticArrays, QE, ME
