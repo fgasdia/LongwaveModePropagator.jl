@@ -83,8 +83,8 @@ wavefields at `topheight`.
  
 We use OrdinaryDiffEq.jl to integrate [`LongwaveModePropagator.dRdz`](@ref).
 Although it's not needed for computing the ionosphere reflection coefficient,
-`dRdz` takes a `ModeEquation` argument, specifying a complete waveguide,
-including `Ground`, for convenience.
+`dRdz` takes a `ModeEquation` argument (inside the tuple `p`), specifying a
+complete waveguide, including `Ground`, for convenience.
 
 ```@example reflection
 ground = GROUND[1]
