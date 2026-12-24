@@ -83,8 +83,8 @@ wavefields at `topheight`.
  
 We use OrdinaryDiffEq.jl to integrate [`LongwaveModePropagator.dRdz`](@ref).
 Although it's not needed for computing the ionosphere reflection coefficient,
-`dRdz` takes a `ModeEquation` argument, specifying a complete waveguide,
-including `Ground`, for convenience.
+`dRdz` takes a `ModeEquation` argument (inside the tuple `p`), specifying a
+complete waveguide, including `Ground`, for convenience.
 
 ```@example reflection
 ground = GROUND[1]
@@ -96,7 +96,7 @@ nothing  # hide
 Then we simply define the `ODEProblem` and `solve`.
 
 ```@example reflection
-prob = ODEProblem{false}(LMP.dRdz, Rtop, (topheight, 0.0), me)
+prob = ODEProblem{false}(LMP.dRdz, Rtop, (topheight, 0.0), (me, LMPParams()))
 
 sol = solve(prob, Vern9(), reltol=1e-14, abstol=1e-14)
 nothing  # hide

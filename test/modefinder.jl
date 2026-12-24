@@ -58,7 +58,7 @@ function test_dRdz(scenario)
     Rtop = LMP.bookerreflection(ea, Mtop)
 
     # sharply bounded R from bookerreflection satisfies dR/dz = 0
-    @test isapprox(LMP.dRdz(Rtop, me, params.topheight), zeros(2, 2); atol=1e-15)
+    @test isapprox(LMP.dRdz(Rtop, (me, params), params.topheight), zeros(2, 2); atol=1e-15)
 end
 
 function test_dRdθdz(scenario)
@@ -73,7 +73,7 @@ function test_dRdθdz(scenario)
 
     for i = 1:4
         dRfcn(θ) = (ea = EigenAngle(θ); Rtop = LMP.bookerreflection(ea, Mtop);
-            me = LMP.setea(ea, me); LMP.dRdz(Rtop, me, z)[i])
+            me = LMP.setea(ea, me); LMP.dRdz(Rtop, (me, params), z)[i])
         dRdθref = FiniteDiff.finite_difference_derivative(dRfcn, θs, Val{:central})
         dRdθtmp(θ) = (ea = EigenAngle(θ); me = LMP.setea(ea, me);
             (Rtop, dRdθtop) = LMP.bookerreflection(ea, Mtop, LMP.Dθ());
@@ -84,6 +84,26 @@ function test_dRdθdz(scenario)
 
         @test dRfcn.(θs) ≈ dR.(θs)
         @test maxabsdiff(dRdθ.(θs), dRdθref) < 1e-6
+    end
+end
+
+function test_reflection_params(scenario)
+    # Both forms of `integratedreflection` must use the Earth parameters in `params`
+    @unpack ea, tx, bfield, species, ground = scenario
+    waveguide = HomogeneousWaveguide(bfield, species, ground)
+    me = PhysicalModeEquation(ea, tx.frequency, waveguide)
+
+    # Match the tolerance hardcoded in the Dθ form
+    ip = IntegrationParams(tolerance=1e-10)
+    Rdefault = LMP.integratedreflection(me; params=LMPParams(integrationparams=ip))
+
+    for kw in ((earthcurvature=false,), (curvatureheight=0.0,), (earthradius=5000e3,))
+        params = LMPParams(; integrationparams=ip, kw...)
+        R = LMP.integratedreflection(me; params=params)
+        RdR = LMP.integratedreflection(me, LMP.Dθ(); params=params)
+
+        @test R ≈ RdR[SVector(1,2),:] rtol=1e-6
+        @test !isapprox(R, Rdefault; rtol=1e-3)
     end
 end
 
@@ -343,6 +363,7 @@ end
 
         test_dRdz(scn)
         test_dRdθdz(scn)
+        test_reflection_params(scn)
 
         test_integratedreflection_deriv(scn)
 
