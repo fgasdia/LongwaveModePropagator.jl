@@ -246,6 +246,14 @@ This function solves the eigenvalue problem ``Te = qe``. First, the Booker quart
 for the roots `q`. Then they are sorted so that the roots associated with the two upgoing
 waves can be selected. `e` is solved as the eigenvectors for the two `q`s. An
 analytical solution is used where `e[2,:] = 1`.
+
+A wave with no ``Ey`` cannot be normalized that way. Such are the TM waves where the TE and
+TM waves decouple (``B`` along ``±y``, or negligible ``B``): the denominator of the analytical
+solution vanishes there with its numerators. The column of such a wave is normalized so that
+`e[4] = 1` (``Z₀Hy``) instead; see [`bookerwavefieldnormalization`](@ref). If the two upgoing
+roots are a double root, as in an isotropic medium, any two independent vectors of their
+eigenspace are eigenvectors; the columns are then the TE-like and TM-like vectors of
+[`bookerupgoingbasis`](@ref).
 """
 bookerwavefields
 
@@ -262,24 +270,186 @@ function bookerwavefields(ea::EigenAngle, M)
     return bookerwavefields(T, q)
 end
 
-function bookerwavefields(T::TMatrix, q)
-    # Precompute
-    T14T41 = T[1,4]*T[4,1]
-    T14T42 = T[1,4]*T[4,2]
-    T12T41 = T[1,2]*T[4,1]
+"""
+    BOOKER_NORMALIZATION_TOLERANCE
 
-    e = MArray{Tuple{4,2},ComplexF64,2,8}(undef)
-    @inbounds for i = 1:2
-        d = T14T41 - (T[1,1] - q[i])*(T[4,4] - q[i])
+Fraction of the bound on its error below which the denominator of a normalization of the
+wavefields in [`bookerwavefields`](@ref) is not used.
+"""
+const BOOKER_NORMALIZATION_TOLERANCE = 1e-10
 
-        e[1,i] = (T[1,2]*(T[4,4] - q[i]) - T14T42)/d
-        e[2,i] = 1
-        e[3,i] = q[i]
-        e[4,i] = (-T12T41 + T[4,2]*(T[1,1] - q[i]))/d
+"""
+    BOOKER_PARALLEL_TOLERANCE
+
+Sine of the angle between the two eigenvectors of [`bookerwavefields`](@ref) below which they
+are treated as the eigenvectors of a double root.
+"""
+const BOOKER_PARALLEL_TOLERANCE = 1e-3
+
+"""
+    bookerwavefieldnormalization(T::TMatrix, q)
+
+Return how [`bookerwavefields`](@ref) normalizes the eigenvector of `T` for the root `q`:
+`:ey` for `e[2] = 1`, `:hy13` or `:hy34` for `e[4] = 1` from rows 1 and 3 or from rows 3 and 4
+of ``T - qI``, or `:none` if no normalization is well conditioned, as for a double root.
+
+With `e[3] = q*e[2]` from the second row of ``Te = qe``, the vector `(e[1], e[2], e[4])` is
+orthogonal, without conjugation, to the first, third and fourth rows of ``T - qI`` with their
+third column folded into the second,
+
+    r₁ = (T₁₁ - q, T₁₂, T₁₄),  r₃ = (T₃₁, T₃₂ - q², T₃₄),  r₄ = (T₄₁, T₄₂, T₄₄ - q),
+
+and is therefore the cross product of any two of them that are independent. The cross product
+of `r₁` and `r₄` gives the analytical solution with `e[2] = 1`; its denominator, the second
+component `T₁₄T₄₁ - (T₁₁ - q)(T₄₄ - q)`, vanishes with its numerators for a wave with no ``Ey``.
+The cross products of `r₁` and `r₃` and of `r₃` and `r₄` give solutions with `e[4] = 1`. A
+normalization is used if its denominator exceeds `BOOKER_NORMALIZATION_TOLERANCE` times the
+sum of the magnitudes of its terms, in which each difference such as `T₁₁ - q` counts as the
+sum of the magnitudes of its parts: a bound on the error of the denominator from rounding and
+from the error of `q`. The normalization `e[2] = 1` is preferred.
+"""
+function bookerwavefieldnormalization(T::TMatrix, q)
+    a = T[1,1] - q
+    b = T[4,4] - q
+    s = T[3,2] - q^2
+    sa = abs(T[1,1]) + abs(q)
+    sb = abs(T[4,4]) + abs(q)
+    ss = abs(T[3,2]) + abs2(q)
+    tol = BOOKER_NORMALIZATION_TOLERANCE
+
+    d = T[1,4]*T[4,1] - a*b
+    abs(d) > tol*(abs(T[1,4])*abs(T[4,1]) + sa*sb) && return :ey
+
+    d13 = a*s - T[1,2]*T[3,1]
+    c13 = sa*ss + abs(T[1,2])*abs(T[3,1])
+    d34 = T[3,1]*T[4,2] - s*T[4,1]
+    c34 = abs(T[3,1])*abs(T[4,2]) + ss*abs(T[4,1])
+    if abs(d13)*c34 >= abs(d34)*c13
+        abs(d13) > tol*c13 && return :hy13
+    else
+        abs(d34) > tol*c34 && return :hy34
     end
 
-    # By returning as SArray instead of MArray, the MArray doesn't get hit by GC
-    return SArray(e)
+    return :none
+end
+
+"""
+    bookerwavefield(T::TMatrix, q, normalization)
+    bookerwavefield(T::TMatrix, dT, q, dq, normalization)
+
+Return the eigenvector of `T` for the root `q` with a `normalization` other than `:none` from
+[`bookerwavefieldnormalization`](@ref), or the tuple of it and its derivative with respect to
+``θ`` for the derivatives `dT` of `T` and `dq` of `q`.
+"""
+function bookerwavefield(T::TMatrix, q, normalization)
+    if normalization === :ey
+        d = T[1,4]*T[4,1] - (T[1,1] - q)*(T[4,4] - q)
+        return SVector{4,ComplexF64}((T[1,2]*(T[4,4] - q) - T[1,4]*T[4,2])/d, 1, q,
+                                     (-T[1,2]*T[4,1] + T[4,2]*(T[1,1] - q))/d)
+    end
+
+    r₃ = SVector(T[3,1], T[3,2] - q^2, T[3,4])
+    if normalization === :hy13
+        v = cross(SVector(T[1,1] - q, T[1,2], T[1,4]), r₃)
+    else
+        v = cross(r₃, SVector(T[4,1], T[4,2], T[4,4] - q))
+    end
+
+    return SVector{4,ComplexF64}(v[1]/v[3], v[2]/v[3], q*v[2]/v[3], 1)
+end
+
+function bookerwavefield(T::TMatrix, dT, q, dq, normalization)
+    if normalization === :ey
+        den = T[1,4]*T[4,1] - (T[1,1] - q)*(T[4,4] - q)
+        den² = den^2
+        dden = dT[1,4]*T[4,1] - (T[1,1]*dT[4,4] + dT[1,1]*T[4,4]) +
+            q*(dT[1,1] + dT[4,4] - 2*dq) + dq*(T[1,1] + T[4,4])
+
+        e1num = T[1,2]*(T[4,4] - q) - T[1,4]*T[4,2]
+        e4num = -T[1,2]*T[4,1] + T[4,2]*(T[1,1] - q)
+
+        # some dT terms == 0
+        de1num = T[1,2]*(dT[4,4] - dq) + dT[1,2]*(T[4,4] - q) - dT[1,4]*T[4,2]
+        de4num = -dT[1,2]*T[4,1] + T[4,2]*(dT[1,1] - dq)
+
+        e = SVector{4,ComplexF64}(e1num/den, 1, q, e4num/den)
+        de = SVector{4,ComplexF64}((de1num*den - e1num*dden)/den², 0, dq,
+                                   (de4num*den - e4num*dden)/den²)
+        return e, de
+    end
+
+    r₃ = SVector(T[3,1], T[3,2] - q^2, T[3,4])
+    dr₃ = SVector(dT[3,1], dT[3,2] - 2*q*dq, dT[3,4])
+    if normalization === :hy13
+        r₁ = SVector(T[1,1] - q, T[1,2], T[1,4])
+        dr₁ = SVector(dT[1,1] - dq, dT[1,2], dT[1,4])
+        v = cross(r₁, r₃)
+        dv = cross(dr₁, r₃) + cross(r₁, dr₃)
+    else
+        r₄ = SVector(T[4,1], T[4,2], T[4,4] - q)
+        dr₄ = SVector(dT[4,1], dT[4,2], dT[4,4] - dq)
+        v = cross(r₃, r₄)
+        dv = cross(dr₃, r₄) + cross(r₃, dr₄)
+    end
+
+    e₂ = v[2]/v[3]
+    de₂ = (dv[2]*v[3] - v[2]*dv[3])/v[3]^2
+    e = SVector{4,ComplexF64}(v[1]/v[3], e₂, q*e₂, 1)
+    de = SVector{4,ComplexF64}((dv[1]*v[3] - v[1]*dv[3])/v[3]^2, de₂, dq*e₂ + q*de₂, 0)
+    return e, de
+end
+
+"""
+    bookerupgoingbasis(T::TMatrix, q)
+    bookerupgoingbasis(T::TMatrix, dT, q, dq)
+
+Return the projections of the unit ``-Ey`` and ``Z₀Hy`` vectors onto the upgoing eigenspace of
+`T`, normalized so that `e[2,1] = 1` and `e[4,2] = 1`, or the tuple of them and their
+derivative with respect to ``θ`` for the derivatives `dT` of `T` and `dq` of `q`.
+
+The projection ``(T - q₃I)(T - q₄I)`` removes the two downgoing waves. Unlike the eigenvectors
+of a double root, it does not depend on the upgoing roots `q[1]` and `q[2]`, which are then
+ill conditioned. Where the TE and TM waves decouple, as in an isotropic medium, the two columns
+are the upgoing TE and TM waves.
+"""
+function bookerupgoingbasis(T::TMatrix, q)
+    Tm = SMatrix{4,4,ComplexF64}(T)
+    P = (Tm - q[3]*I)*(Tm - q[4]*I)
+    u = P[:,2]
+    v = P[:,4]
+
+    return hcat(u/u[2], v/v[4])
+end
+
+function bookerupgoingbasis(T::TMatrix, dT, q, dq)
+    Tm = SMatrix{4,4,ComplexF64}(T)
+    A = Tm - q[3]*I
+    B = Tm - q[4]*I
+    P = A*B
+    dP = (dT - dq[3]*I)*B + A*(dT - dq[4]*I)
+    u, du = P[:,2], dP[:,2]
+    v, dv = P[:,4], dP[:,4]
+
+    e = hcat(u/u[2], v/v[4])
+    de = hcat((du*u[2] - u*du[2])/u[2]^2, (dv*v[4] - v*dv[4])/v[4]^2)
+    return e, de
+end
+
+# Whether the sine of the angle between `a` and `b` is at least `BOOKER_PARALLEL_TOLERANCE`
+independentwavefields(a, b) =
+    norm(b - (sum(a .* b)/sum(a .* a))*a) >= BOOKER_PARALLEL_TOLERANCE*norm(b)
+
+function bookerwavefields(T::TMatrix, q)
+    n₁ = bookerwavefieldnormalization(T, q[1])
+    n₂ = bookerwavefieldnormalization(T, q[2])
+    if n₁ !== :none && n₂ !== :none
+        e₁ = bookerwavefield(T, q[1], n₁)
+        e₂ = bookerwavefield(T, q[2], n₂)
+        independentwavefields(e₁, e₂) && return hcat(e₁, e₂)
+    end
+
+    # A double root (in floating point, possibly two roots that differ by their errors)
+    return bookerupgoingbasis(T, q)
 end
 
 """
@@ -308,37 +478,15 @@ function bookerwavefields(ea::EigenAngle, M, ::Dθ)
 end
 
 function bookerwavefields(T::TMatrix, dT, q, dq)
-    # Precompute
-    T14T41 = T[1,4]*T[4,1]
-    T14T42 = T[1,4]*T[4,2]
-    T12T41 = T[1,2]*T[4,1]
-
-    e = MArray{Tuple{4,2},ComplexF64,2,8}(undef)
-    de = similar(e)
-    @inbounds for i = 1:2
-        den = T14T41 - (T[1,1] - q[i])*(T[4,4] - q[i])
-        den² = den^2
-        dden = dT[1,4]*T[4,1] - (T[1,1]*dT[4,4] + dT[1,1]*T[4,4]) +
-            q[i]*(dT[1,1] + dT[4,4] - 2*dq[i]) + dq[i]*(T[1,1] + T[4,4])
-
-        e1num = T[1,2]*(T[4,4] - q[i]) - T14T42
-        e4num = -T12T41 + T[4,2]*(T[1,1] - q[i])
-        e[1,i] = e1num/den
-        e[2,i] = 1
-        e[3,i] = q[i]
-        e[4,i] = e4num/den
-
-        # some dT terms == 0
-        de1num = T[1,2]*(dT[4,4] - dq[i]) + dT[1,2]*(T[4,4] - q[i]) - dT[1,4]*T[4,2]
-        de4num = -dT[1,2]*T[4,1] + T[4,2]*(dT[1,1] - dq[i])
-        de[1,i] = (de1num*den - e1num*dden)/den²
-        de[2,i] = 0
-        de[3,i] = dq[i]
-        de[4,i] = (de4num*den - e4num*dden)/den²
+    n₁ = bookerwavefieldnormalization(T, q[1])
+    n₂ = bookerwavefieldnormalization(T, q[2])
+    if n₁ !== :none && n₂ !== :none
+        e₁, de₁ = bookerwavefield(T, dT, q[1], dq[1], n₁)
+        e₂, de₂ = bookerwavefield(T, dT, q[2], dq[2], n₂)
+        independentwavefields(e₁, e₂) && return hcat(e₁, e₂), hcat(de₁, de₂)
     end
 
-    # By returning as SArray instead of MArray, the MArray doesn't get hit by GC
-    return SArray(e), SArray(de)
+    return bookerupgoingbasis(T, dT, q, dq)
 end
 
 @doc raw"""

@@ -260,6 +260,125 @@ function test_dbookerreflection(scenario)
     end
 end
 
+# Fields along +y and -y as `BField(50e-6, 0, ±π/2)` gives them (direction cosines 6e-17, ±1,
+# -0) and exactly along the axis. The TE and TM waves decouple, and the TM waves have no Ey.
+const DECOUPLED_BFIELDS = (BField(50e-6, cos(π/2), 1.0, -0.0), BField(50e-6, cos(-π/2), -1.0, -0.0),
+                           BField(50e-6, 0.0, 1.0, 0.0), BField(50e-6, 0.0, -1.0, 0.0))
+
+upgoingroot(q) = LMP.upgoing(-q) < LMP.upgoing(q) ? -q : q
+
+# Reflection matrix of a sharply bounded ionosphere whose TE and TM waves decouple, from the
+# upgoing wave of the TM block [T₁₁ T₁₄; T₄₁ T₄₄] of `T` and the upgoing TE root ±√T₃₂
+function decoupledreflection(ea, T)
+    C = ea.cosθ
+    tr = T[1,1] + T[4,4]
+    disc = sqrt((T[1,1] - T[4,4])^2 + 4*T[1,4]*T[4,1])
+    qTM = LMP.upgoing((tr - disc)/2) < LMP.upgoing((tr + disc)/2) ? (tr - disc)/2 : (tr + disc)/2
+    qTE = upgoingroot(sqrt(T[3,2]))
+    ex = -T[1,4]/(T[1,1] - qTM)  # Ex of the TM wave with Z₀Hy = 1
+    return SMatrix{2,2}((C - ex)/(C + ex), 0, 0, (C - qTE)/(C + qTE))
+end
+
+# Fresnel reflection matrix of a sharply bounded isotropic medium of susceptibility `m`
+function isotropicreflection(ea, m)
+    C = ea.cosθ
+    q = upgoingroot(sqrt(C^2 + m))
+    return SMatrix{2,2}((C*(1 + m) - q)/(C*(1 + m) + q), 0, 0, (C - q)/(C + q))
+end
+
+function test_bookerwavefields_decoupled()
+    frequency = Frequency(24e3)
+    day = Species(QE, ME, z->waitprofile(z, 75, 0.32; cutoff_low=40e3), electroncollisionfrequency)
+    night = Species(QE, ME, z->waitprofile(z, 85, 0.5; cutoff_low=40e3), electroncollisionfrequency)
+
+    # A TM root of the day guide where the denominator of the analytical solution was 0
+    eas = EigenAngle.(vcat(θs, 0.9918181826643423 - 0.023318846564193974im))
+
+    for bfield in DECOUPLED_BFIELDS, species in (day, night), z in (110e3, 150e3)
+        M = LMP.susceptibility(z, frequency, bfield, species)
+
+        allfinite = true
+        residual = 0.0
+        Rerror = 0.0
+        for ea in eas
+            T = LMP.tmatrix(ea, M)
+            q, B = LMP.bookerquartic(T)
+            LMP.sortquarticroots!(q)
+            e = LMP.bookerwavefields(T)
+            R = LMP.bookerreflection(ea, M)
+            if !(all(isfinite, e) && all(isfinite, LMP.bookerwavefields(ea, M)) && all(isfinite, R))
+                allfinite = false
+                continue
+            end
+
+            for i = 1:2
+                Te, qe = T*e[:,i], q[i]*e[:,i]
+                residual = max(residual, norm(Te - qe)/max(norm(Te), norm(qe)))
+            end
+            Rd = decoupledreflection(ea, T)
+            Rerror = max(Rerror, maximum(abs, R - Rd)/max(1, maximum(abs, Rd)))
+        end
+
+        @test allfinite
+        @test residual < 1e-12
+        @test Rerror < 1e-12
+
+        if z == 110e3
+            for i = 1:8
+                eref(θ) = (ea = EigenAngle(θ); LMP.bookerwavefields(ea, M)[i])
+                deref = FiniteDiff.finite_difference_derivative(eref, θs, Val{:central})
+                de(θ) = (ea = EigenAngle(θ); LMP.bookerwavefields(ea, M, LMP.Dθ())[2][i])
+                @test all(isfinite, de.(θs))
+                @test maxabsdiff(deref, de.(θs)) < 1e-6
+            end
+            for i = 1:4
+                Rref(θ) = (ea = EigenAngle(θ); LMP.bookerreflection(ea, M)[i])
+                dRref = FiniteDiff.finite_difference_derivative(Rref, θs, Val{:central})
+                dR(θ) = (ea = EigenAngle(θ); LMP.bookerreflection(ea, M, LMP.Dθ())[2][i])
+                @test all(isfinite, dR.(θs))
+                @test maxabsdiff(dRref, dR.(θs)) < 1e-4
+            end
+        end
+    end
+end
+
+function test_bookerwavefields_isotropic()
+    # A negligible field (1e-16 T, which `BField(0, …)` substitutes) leaves the medium nearly
+    # isotropic and the two upgoing roots nearly a double root; above 100 km this species is
+    # absent and the medium is vacuum (with the earth curvature correction), exactly isotropic.
+    frequency = Frequency(24e3)
+    day = Species(QE, ME, z->waitprofile(z, 75, 0.32; cutoff_low=40e3), electroncollisionfrequency)
+    vacuum = Species(QE, ME, z->(z < 100e3 ? waitprofile(z, 75, 0.32; cutoff_low=40e3) : 0.0),
+                     electroncollisionfrequency)
+
+    eas = EigenAngle.(θs)
+    # With the negligible field the tolerance allows for the errors of the nearly double roots
+    # of the Booker quartic
+    for (species, z, tol) in ((day, 110e3, 3e-5), (day, 150e3, 3e-5), (vacuum, 110e3, 1e-10))
+        for bfield in (BField(1e-16, deg2rad(60), deg2rad(20)), BField(50e-6, 0.0, 1.0, 0.0))
+            species === vacuum || bfield.B < 1e-12 || continue
+            M = LMP.susceptibility(z, frequency, bfield, species)
+            m = (M[1,1] + M[2,2] + M[3,3])/3
+
+            allfinite = true
+            Rerror = 0.0
+            for ea in eas
+                R = LMP.bookerreflection(ea, M)
+                R2, dR = LMP.bookerreflection(ea, M, LMP.Dθ())
+                if !(all(isfinite, R) && all(isfinite, R2) && all(isfinite, dR))
+                    allfinite = false
+                    continue
+                end
+                Ri = isotropicreflection(ea, m)
+                Rerror = max(Rerror, maximum(abs, R - Ri)/max(1, maximum(abs, Ri)))
+            end
+
+            @test allfinite
+            @test Rerror < tol
+        end
+    end
+end
+
 @testset "bookerquartic.jl" begin
     @info "Testing bookerquartic"
 
@@ -281,4 +400,7 @@ end
     for scn in (verticalB_scenario, )
         test_bookerreflection_vertical(scn)
     end
+
+    test_bookerwavefields_decoupled()
+    test_bookerwavefields_isotropic()
 end

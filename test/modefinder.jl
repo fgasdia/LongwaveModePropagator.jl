@@ -274,6 +274,34 @@ function test_findmodes(scenario)
     return modes
 end
 
+function test_modalequation_decoupled()
+    # With B exactly along ±y (direction cosines 0, ±1, 0) the mode equation is finite and
+    # equal to that for B 6e-17 off the axis, as `BField(50e-6, 0, ±π/2)` gives it
+    frequency = Frequency(24e3)
+    species = Species(QE, ME, z->waitprofile(z, 75, 0.32; cutoff_low=40e3), electroncollisionfrequency)
+    ground = Ground(15, 0.001)
+
+    for (bexact, bangles) in ((BField(50e-6, 0.0, 1.0, 0.0), BField(50e-6, cos(π/2), 1.0, -0.0)),
+                              (BField(50e-6, 0.0, -1.0, 0.0), BField(50e-6, cos(-π/2), -1.0, -0.0)))
+        meexact = PhysicalModeEquation(frequency, HomogeneousWaveguide(bexact, species, ground))
+        meangles = PhysicalModeEquation(frequency, HomogeneousWaveguide(bangles, species, ground))
+
+        Fexact = [LMP.solvemodalequation(θ, meexact) for θ in θs[1:3:end]]
+        Fangles = [LMP.solvemodalequation(θ, meangles) for θ in θs[1:3:end]]
+        @test all(isfinite, Fexact)
+        @test maximum(abs.(Fexact - Fangles)./max.(abs.(Fangles), 1e-3)) < 1e-8
+
+        # The same search, from the same state of the random number generator, finds the same modes
+        rngstate = copy(Random.default_rng())
+        modesexact = findmodes(meexact, LMP.defaultmesh(frequency))
+        copy!(Random.default_rng(), rngstate)
+        modesangles = findmodes(meangles, LMP.defaultmesh(frequency))
+        @test !isempty(modesexact)
+        @test length(modesexact) == length(modesangles)
+        @test all(m->minimum(a->abs(a.θ - m.θ), modesangles) < 1e-8, modesexact)
+    end
+end
+
 ########
 # `TEST_MODES` must be filled for tests below!
 
@@ -327,8 +355,9 @@ end
         modes = test_findmodes(scn)
         TEST_MODES[scn] = modes
     end
-
+    
     test_dmodalequation_singular()
+    test_modalequation_decoupled()
 
     for scn in (resonant_scenario, )
         test_roots(scn)
