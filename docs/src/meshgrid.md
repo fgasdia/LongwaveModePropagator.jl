@@ -97,8 +97,12 @@ We use Julia's `Threads.@threads` multithreading capability to speed up the comp
 function modeequationphase(me, mesh)
     phase = Vector{Float64}(undef, length(mesh))
     Threads.@threads for i in eachindex(mesh)
-        f = solvemodalequation(deg2rad(mesh[i]), me)
-        phase[i] = rad2deg(angle(f))
+        try
+            f = solvemodalequation(deg2rad(mesh[i]), me)
+            phase[i] = rad2deg(angle(f))
+        catch
+            phase[i] = NaN
+        end
     end
     return phase
 end
@@ -214,7 +218,7 @@ initmesh = deg2rad.([0-40.0im, 0-0.0im, 89.99-40.0im, 89.99-0.0im])
 mesh = ComplexMesh(initmesh)
 
 params = FinderParams(tol=1e-5, numtasks=Threads.nthreads())
-roots, poles = rootsandpoles(θ->solvemodalequation(θ, day_mid_me), mesh, params);
+roots, poles = rootsandpoles(θ->try solvemodalequation(θ, day_mid_me) catch; NaN end, mesh, params);
 ```
 
 We'll write a function to help us draw each edge of the mesh.
@@ -283,7 +287,7 @@ Here are similar plots for the other scenarios.
 
 ```@example meshgrid
 mesh = ComplexMesh(initmesh)
-roots, poles = rootsandpoles(θ->solvemodalequation(θ, day_low_me), mesh, params);
+roots, poles = rootsandpoles(θ->try solvemodalequation(θ, day_low_me) catch; NaN end, mesh, params);
 
 rootsdeg = rad2deg.(roots)
 polesdeg = rad2deg.(poles)
@@ -307,7 +311,7 @@ savefig("plot-meshgrid_day_low_mesh.svg"); nothing  # hide
 
 ```@example meshgrid
 mesh = ComplexMesh(initmesh)
-roots, poles = rootsandpoles(θ->solvemodalequation(θ, night_mid_me), mesh, params);
+roots, poles = rootsandpoles(θ->try solvemodalequation(θ, night_mid_me) catch; NaN end, mesh, params);
 
 rootsdeg = rad2deg.(roots)
 polesdeg = rad2deg.(poles)
@@ -333,7 +337,7 @@ At 100 kHz, `grpf` requires more mesh refinements and takes longer to run.
 
 ```@example meshgrid
 mesh = ComplexMesh(initmesh)
-roots, poles = rootsandpoles(θ->solvemodalequation(θ, day_high_me), mesh, params);
+roots, poles = rootsandpoles(θ->try solvemodalequation(θ, day_high_me) catch; NaN end, mesh, params);
 
 @info "$(length(roots)) roots and $(length(poles)) poles"
 
@@ -359,7 +363,7 @@ Increasing the number of adaptive and total mesh nodes results in a finding addi
 
 ```@example meshgrid
 newparams = FinderParams(tol=1e-5, maxadaptivenodes=10000, maxnodes=40000, numtasks=Threads.nthreads())
-roots, poles = rootsandpoles(θ->solvemodalequation(θ, day_high_me), mesh, newparams);
+roots, poles = rootsandpoles(θ->try solvemodalequation(θ, day_high_me) catch; NaN end, mesh, newparams);
 
 @info "$(length(roots)) roots and $(length(poles)) poles"
 ```
@@ -374,7 +378,7 @@ Consider additionally providing your own `params` struct with a lower value for 
 ```@example meshgrid
 initmesh = deg2rad.([0-90.0im, 0-0.0im, 89.99-90.0im, 89.99-0.0im]) 
 mesh = ComplexMesh(initmesh)
-roots, poles = rootsandpoles(θ->solvemodalequation(θ, day_verylow_me), mesh, params);
+roots, poles = rootsandpoles(θ->try solvemodalequation(θ, day_verylow_me) catch; NaN end, mesh, params);
 
 rootsdeg = rad2deg.(roots)
 polesdeg = rad2deg.(poles)

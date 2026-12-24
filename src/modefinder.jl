@@ -249,6 +249,23 @@ function dRdθdz(RdRdθ, p, z)
 end
 
 """
+    checkreflectionintegration(sol)
+
+Throw an error if the ODE solution `sol` for the ionosphere reflection coefficient ended
+before reaching `BOTTOMHEIGHT`, for example because `integrationparams.maxiters` was reached.
+"""
+function checkreflectionintegration(sol)
+    if !OrdinaryDiffEq.successful_retcode(sol.retcode) || sol.t[end] != BOTTOMHEIGHT
+        msg = "The reflection integration stopped (retcode $(sol.retcode)) at height "*
+              "$(sol.t[end]) m, above the bottom of the integration ($(BOTTOMHEIGHT) m). "
+        sol.retcode == OrdinaryDiffEq.ReturnCode.MaxIters && (msg *=
+              "Increasing `integrationparams.maxiters` may help.")
+        error(msg)
+    end
+    return nothing
+end
+
+"""
     integratedreflection(modeequation::PhysicalModeEquation; params=LMPParams())
 
 Integrate ``dR/dz`` downward through the ionosphere described by `modeequation` from
@@ -268,6 +285,8 @@ function integratedreflection(modeequation::PhysicalModeEquation; params=LMPPara
     sol = solve(prob, solver; abstol=tolerance, reltol=tolerance,
                 dt=dt, maxiters=maxiters,
                 save_everystep=false, save_start=false)  # save end only
+
+    checkreflectionintegration(sol)
 
     R = sol.u[end]
 
@@ -303,6 +322,8 @@ function integratedreflection(modeequation::PhysicalModeEquation, ::Dθ; params=
     sol = solve(prob, solver; abstol=tolerance, reltol=tolerance,
                 dt=dt, maxiters=maxiters,
                 save_everystep=false, save_start=false)
+
+    checkreflectionintegration(sol)
 
     RdR = sol.u[end]
 
