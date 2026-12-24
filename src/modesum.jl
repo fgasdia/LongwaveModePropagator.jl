@@ -8,6 +8,18 @@ Excitation factor, height gain functions, and electric field mode sum
 const NUMFIELDCOMPONENTS = 6
 
 """
+    isprincipallyTM(R, Rg)
+
+Return `true` if the mode with reflection coefficients `R` and `Rg` is principally TM, i.e.
+its TM round-trip factor `1 - R[1,1]*Rg[1,1]` is smaller than the TE factor
+`1 - R[2,2]*Rg[2,2]`.
+
+Used to select the well-conditioned branch of the polarization ratio and which component is
+normalized at the ground.
+"""
+isprincipallyTM(R, Rg) = abs2(1 - R[1,1]*Rg[1,1]) < abs2(1 - R[2,2]*Rg[2,2])
+
+"""
     ExcitationFactor{T,T2}
 
 Constants used in calculating excitation factors and height gains.
@@ -105,7 +117,7 @@ function excitationfactorconstants(ea₀, R, Rg, frequency, ground; params=LMPPa
     # equation below. [Ferguson1980] pg. 58 seems to suggest the use of the opposite, but
     # LWPC uses the form used here and this makes sense because there are more working
     # decimal places.
-    if abs2(1 - R[1,1]*Rg[1,1]) < abs2(1 - R[2,2]*Rg[2,2])
+    if isprincipallyTM(R, Rg)
         # EyHy = T₃/T₁
         EyHy = (1 + Rg[2,2])*R[2,1]*Rg[1,1]/((1 + Rg[1,1])*(1 - R[2,2]*Rg[2,2]))
     else
@@ -194,7 +206,7 @@ function excitationfactor(ea, dFdθ, R, efconstants::ExcitationFactor; params=LM
         return -S₀*T₃, T₂, T₃
     end
 
-    if abs2(1 - R[1,1]*Rg[1,1]) < abs2(1 - R[2,2]*Rg[2,2])
+    if isprincipallyTM(R, Rg)
         T₁ = sqrtS*(1 + Rg[1,1])^2*(1 - R[2,2]*Rg[2,2])/(dFdθ*Rg[1,1]*D₁₁)
     else
         # T₁ = T₃²T₄/T₂ from the mode condition, see the docstring
@@ -416,7 +428,7 @@ normalized by ``Ey``: the mode is principally TE and the TE and TM waves of `wav
 decouple (`isisotropic`), as in the decoupled form of [`boundaryscalars`](@ref).
 """
 iseynormalized(waveguide, R, Rg) =
-    isisotropic(waveguide.bfield) && !(abs2(1 - R[1,1]*Rg[1,1]) < abs2(1 - R[2,2]*Rg[2,2]))
+    isisotropic(waveguide.bfield) && !isprincipallyTM(R, Rg)
 
 """
     receiverterms(fz, fy, fx, dfy, S₀, frequency, R, efconstants, eynormalized)

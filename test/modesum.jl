@@ -123,9 +123,11 @@ function test_modeterms_nearlydecoupled()
     vertical = Transmitter(30e3)
     rx = GroundSampler(1000e3, Fields.EH)
     p0 = modeproducts(θ, frequency, waveguide, vertical, rx)
-    p1 = modeproducts(θ + 1e-6, frequency, waveguide, vertical, rx)
-    for i in eachindex(p0)
-        @test abs(p1[i] - p0[i]) < 3e-3*abs(p0[i])
+    for δ in (1e-6, -1e-6)
+        p1 = modeproducts(θ + δ, frequency, waveguide, vertical, rx)
+        for i in eachindex(p0)
+            @test abs(p1[i] - p0[i]) < 3e-4*abs(p0[i])
+        end
     end
 end
 
