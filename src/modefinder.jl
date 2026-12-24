@@ -185,7 +185,7 @@ function dwmatrix(ea::EigenAngle, T, dT)
 end
 
 """
-    dRdz(R, modeequation, z; params=LMPParams())
+    dRdz(R, p, z)
 
 Compute the differential of the reflection matrix `R`, ``dR/dz``, at height `z`.
 
@@ -197,6 +197,8 @@ dR/dz = k/(2i)⋅(W₂₁ + W₂₂R - RW₁₁ - RW₁₂R)
 ```
 Integrating ``dR/dz`` downwards through the ionosphere gives the reflection matrix ``R`` for
 the ionosphere as if it were a sharp boundary at the stopping level with free space below.
+
+`p` is a tuple containing instances `(PhysicalModeEquation(), LMPParams())`.
 
 # References
 

@@ -87,6 +87,26 @@ function test_dRdθdz(scenario)
     end
 end
 
+function test_reflection_params(scenario)
+    # Both forms of `integratedreflection` must use the Earth parameters in `params`
+    @unpack ea, tx, bfield, species, ground = scenario
+    waveguide = HomogeneousWaveguide(bfield, species, ground)
+    me = PhysicalModeEquation(ea, tx.frequency, waveguide)
+
+    # Match the tolerance hardcoded in the Dθ form
+    ip = IntegrationParams(tolerance=1e-10)
+    Rdefault = LMP.integratedreflection(me; params=LMPParams(integrationparams=ip))
+
+    for kw in ((earthcurvature=false,), (curvatureheight=0.0,), (earthradius=5000e3,))
+        params = LMPParams(; integrationparams=ip, kw...)
+        R = LMP.integratedreflection(me; params=params)
+        RdR = LMP.integratedreflection(me, LMP.Dθ(); params=params)
+
+        @test R ≈ RdR[SVector(1,2),:] rtol=1e-6
+        @test !isapprox(R, Rdefault; rtol=1e-3)
+    end
+end
+
 function test_integratedreflection_incomplete(scenario)
     # If the solver stops before `BOTTOMHEIGHT` (here at `maxiters`), the reflection
     # coefficients must not be returned as if they were at the ground
@@ -315,6 +335,7 @@ end
 
         test_dRdz(scn)
         test_dRdθdz(scn)
+        test_reflection_params(scn)
 
         test_integratedreflection_deriv(scn)
 
